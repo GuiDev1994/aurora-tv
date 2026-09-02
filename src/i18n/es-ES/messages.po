@@ -329,6 +329,14 @@ msgstr "Error del host"
 msgid "Offline"
 msgstr "Desconectado"
 
+#: src/app/ui/launcher/apps.controller.c:435
+msgid "Waking computer"
+msgstr "Encendiendo el ordenador"
+
+#: src/app/ui/launcher/apps.controller.c:436
+msgid "Waiting for the computer to finish starting up. This can take a minute."
+msgstr "Esperando a que el ordenador termine de arrancar. Puede tardar un minuto."
+
 #: src/app/ui/launcher/apps.controller.c:497
 msgid ""
 "Press \"Wake\" to send Wake-on-LAN packet to turn the computer on if it "
@@ -833,6 +841,14 @@ msgstr "Silenciar el PC durante la transmisión"
 #: src/app/ui/settings/panes/host.pane.c:30
 msgid "Quit the game when the stream ends"
 msgstr "Cerrar el juego al terminar la transmisión"
+
+#: src/app/ui/settings/panes/host.pane.c:30
+msgid "Keep trying to connect after Wake-on-LAN"
+msgstr "Seguir intentando conectar tras Wake-on-LAN"
+
+#: src/app/ui/settings/panes/host.pane.c:32
+msgid "After sending the wake packet, keep retrying until the computer answers, for up to two minutes."
+msgstr "Tras enviar el paquete de encendido, seguir reintentando hasta que el ordenador responda, durante un máximo de dos minutos."
 
 #: src/app/ui/settings/panes/host.pane.c:31
 msgid "Resume a running game automatically"
