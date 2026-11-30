@@ -28,6 +28,7 @@ struct keyboard_evdev_t {
     int nfds;
     pthread_t thread;
     bool thread_started;
+    bool grabbed;
     volatile int running;
     keyboard_evdev_key_fn cb;
     void *userdata;
@@ -81,7 +82,7 @@ static bool is_usb_keyboard(int fd) {
         !has_bit(keycaps, KEY_Q)) {
         return false;
     }
-    commons_log_info("Input", "Keyboard evdev: claiming '%s'", name[0] ? name : "?");
+    commons_log_info("Input", "Keyboard evdev: detected '%s'", name);
     return true;
 }
 
@@ -319,20 +320,23 @@ static int open_keyboards(keyboard_evdev_t *kbd) {
             close(fd);
             continue;
         }
-        if (ioctl(fd, EVIOCGRAB, 1) < 0) {
+        if (kbd->grabbed && ioctl(fd, EVIOCGRAB, 1) < 0) {
             commons_log_warn("Input", "Keyboard evdev: EVIOCGRAB failed on %s: %s",
                              path, strerror(errno));
             close(fd);
             continue;
         }
         kbd->fds[n++] = fd;
-        commons_log_info("Input", "Keyboard evdev: grabbed %s", path);
+        struct input_id id = {0};
+        ioctl(fd, EVIOCGID, &id);
+        commons_log_info("Input", "Keyboard evdev: %s %s (bus=0x%04x)",
+                         kbd->grabbed ? "grabbed" : "monitoring", path, (unsigned) id.bustype);
     }
     closedir(dir);
     return n;
 }
 
-keyboard_evdev_t *keyboard_evdev_start(keyboard_evdev_key_fn cb, void *userdata) {
+static keyboard_evdev_t *keyboard_evdev_open(bool grab) {
     keyboard_evdev_t *kbd = calloc(1, sizeof(*kbd));
     if (kbd == NULL) {
         return NULL;
@@ -340,14 +344,48 @@ keyboard_evdev_t *keyboard_evdev_start(keyboard_evdev_key_fn cb, void *userdata)
     for (int i = 0; i < KBD_EVDEV_MAX_FDS; i++) {
         kbd->fds[i] = -1;
     }
-    kbd->cb = cb;
-    kbd->userdata = userdata;
+    kbd->grabbed = grab;
     kbd->nfds = open_keyboards(kbd);
     if (kbd->nfds <= 0) {
-        commons_log_info("Input", "Keyboard evdev: no USB keyboard node to grab");
+        commons_log_info("Input", "Keyboard evdev: no readable keyboard node to %s",
+                         grab ? "grab" : "monitor");
         free(kbd);
         return NULL;
     }
+    return kbd;
+}
+
+keyboard_evdev_t *keyboard_evdev_open_gui_monitor(void) {
+    return keyboard_evdev_open(false);
+}
+
+int keyboard_evdev_gui_state(const keyboard_evdev_t *kbd) {
+    if (kbd == NULL || kbd->grabbed) {
+        return -1;
+    }
+    int modifiers = 0;
+    for (int i = 0; i < kbd->nfds; i++) {
+        unsigned char keys[(KEY_MAX / 8) + 1] = {0};
+        if (ioctl(kbd->fds[i], EVIOCGKEY(sizeof(keys)), keys) < 0) {
+            return -1;
+        }
+        if (has_bit(keys, KEY_LEFTMETA)) {
+            modifiers |= KMOD_LGUI;
+        }
+        if (has_bit(keys, KEY_RIGHTMETA)) {
+            modifiers |= KMOD_RGUI;
+        }
+    }
+    return modifiers;
+}
+
+keyboard_evdev_t *keyboard_evdev_start(keyboard_evdev_key_fn cb, void *userdata) {
+    keyboard_evdev_t *kbd = keyboard_evdev_open(true);
+    if (kbd == NULL) {
+        return NULL;
+    }
+    kbd->cb = cb;
+    kbd->userdata = userdata;
     kbd->running = 1;
     kbd->thread_started = false;
     if (pthread_create(&kbd->thread, NULL, keyboard_evdev_thread, kbd) != 0) {
@@ -370,7 +408,9 @@ void keyboard_evdev_stop(keyboard_evdev_t *kbd) {
     }
     for (int i = 0; i < kbd->nfds; i++) {
         if (kbd->fds[i] >= 0) {
-            ioctl(kbd->fds[i], EVIOCGRAB, 0);
+            if (kbd->grabbed) {
+                ioctl(kbd->fds[i], EVIOCGRAB, 0);
+            }
             close(kbd->fds[i]);
             kbd->fds[i] = -1;
         }
