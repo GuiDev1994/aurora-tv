@@ -46,6 +46,13 @@ void app_input_deinit(app_input_t *input) {
 }
 
 void app_set_mouse_grab(app_input_t *input, bool grab) {
+#if TARGET_WEBOS
+    /* Keep absolute SDL input on webOS 6 while hiding the local stream cursor. */
+    if (input->app->os_info.version.major == 6) {
+        SDL_ShowCursor(grab ? SDL_FALSE : SDL_TRUE);
+        return;
+    }
+#endif
     if (!app_configuration->hardware_mouse) {
         SDL_SetRelativeMouseMode(grab && !app_configuration->absmouse ? SDL_TRUE : SDL_FALSE);
     }

@@ -25,6 +25,7 @@
 #include "input/input_gamepad.h"
 
 #if TARGET_WEBOS
+#include "app.h"
 #include "platform/webos/keyboard_evdev.h"
 #include "logging.h"
 
@@ -80,7 +81,7 @@ void session_input_init(stream_input_t *input, session_t *session, app_input_t *
     }
 #endif
 #if TARGET_WEBOS
-    if (!config->view_only) {
+    if (!config->view_only && app_input->app->os_info.version.major != 6) {
         input->keyboard_evdev = keyboard_evdev_start(session_keyboard_evdev_cb, input);
         if (input->keyboard_evdev != NULL) {
             commons_log_info("Input", "USB keyboard EVIOCGRAB active for stream");
