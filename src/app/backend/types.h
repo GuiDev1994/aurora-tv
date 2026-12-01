@@ -45,5 +45,11 @@ typedef struct pclist_t {
     appid_list_t *hidden;
     struct pclist_t *prev;
     struct pclist_t *next;
+    /* Last successfully started session, persisted to hosts.ini. Used to detect HDR
+     * configuration changes between pause and resume on Sunshine-family hosts. */
+    bool last_session_known;
+    int last_session_app_id;
+    int last_session_video_formats;
+    bool last_session_hdr;
 } pclist_t;
 

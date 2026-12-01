@@ -74,6 +74,11 @@ bool pcmanager_can_forget(pcmanager_t *manager, const uuidstr_t *uuid);
 
 bool pcmanager_set_wake_settings(pcmanager_t *manager, const uuidstr_t *uuid, int wake_method, const char *wake_url);
 
+/* Record the successfully started session's HDR configuration for the given host.
+ * Persists to hosts.ini immediately so it survives app restart. Used by session_worker
+ * after gs_start_app succeeds to track last-known HDR state for future resume decisions. */
+void pcmanager_set_last_session(pcmanager_t *manager, const uuidstr_t *uuid, int app_id, int video_formats, bool hdr);
+
 void pcmanager_register_listener(pcmanager_t *manager, const pcmanager_listener_t *listener, void *userdata);
 
 void pcmanager_unregister_listener(pcmanager_t *manager, const pcmanager_listener_t *listener);

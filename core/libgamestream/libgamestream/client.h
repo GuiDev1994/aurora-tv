@@ -76,9 +76,14 @@ void gs_set_user_agent(GS_CLIENT hnd, const char *user_agent);
 
 int gs_get_status(GS_CLIENT hnd, PSERVER_DATA server, const char *address, uint16_t port, bool unsupported);
 
-/* hdr: the user asked for HDR. A 10-bit format offered without it is 10-bit SDR. */
+/* hdr: the user asked for HDR. A 10-bit format offered without it is 10-bit SDR.
+ * force_relaunch: when true and the same app is already running on a Sunshine host with
+ *   10-bit video active, send launch instead of resume so the host renegotiates its virtual
+ *   display and HDR profile. If the host rejects the launch (stock Sunshine always does on a
+ *   live session), falls back to resume automatically — resume on stock Sunshine still sends
+ *   hdrMode, so the display-mode switch still happens. */
 int gs_start_app(GS_CLIENT hnd, PSERVER_DATA server, PSTREAM_CONFIGURATION config, int appId, bool is_gfe, bool sops,
-                 bool localaudio, int gamepad_mask, const char *surround_params, bool hdr);
+                 bool localaudio, int gamepad_mask, const char *surround_params, bool hdr, bool force_relaunch);
 
 /* Appends hdrMode and the client HDR capabilities to a launch/resume URL when a 10-bit format
  * is offered. hdrMode=0 for 10-bit SDR: Sunshine-family hosts read hdrMode=1 as "switch the

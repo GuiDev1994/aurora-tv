@@ -515,7 +515,7 @@ void gs_append_hdr_launch_params(char *url, size_t url_len, int supported_video_
 }
 
 int gs_start_app(GS_CLIENT hnd, PSERVER_DATA server, STREAM_CONFIGURATION *config, int appId, bool is_gfe, bool sops,
-                 bool localaudio, int gamepad_mask, const char* surround_params, bool hdr) {
+                 bool localaudio, int gamepad_mask, const char* surround_params, bool hdr, bool force_relaunch) {
     int ret = GS_OK;
     char *result = NULL;
     HTTP_DATA *data = NULL;
@@ -565,14 +565,14 @@ int gs_start_app(GS_CLIENT hnd, PSERVER_DATA server, STREAM_CONFIGURATION *confi
     /* Resume only when reconnecting to the same app already running on the host.
      * Switching apps (e.g. game -> Desktop) must use launch, not resume. */
     bool reconnect_same_app = server->currentGame != 0 && server->currentGame == appId;
-    /* Sunshine forks (Vibepollo/Apollo): use launch when HDR is requested so the host
-     * reconfigures virtual display and HDR profile. Resume can leave stale state after
-     * Desktop <-> game switches or RTX HDR profile changes. */
-    if (!is_gfe && (config->supportedVideoFormats & VIDEO_FORMAT_MASK_10BIT)) {
-        if (reconnect_same_app) {
-            commons_log_info("GameStream", "Forcing launch (not resume) for HDR stream on Sunshine host");
-        }
+    /* Sunshine forks (Vibepollo/Apollo): force launch when HDR configuration changed since
+     * the last session so the host renegotiates its virtual display and HDR profile.
+     * Only applies to 10-bit streams where HDR profile matters. */
+    bool forced_launch = !is_gfe && reconnect_same_app && force_relaunch &&
+                         (config->supportedVideoFormats & VIDEO_FORMAT_MASK_10BIT);
+    if (forced_launch) {
         reconnect_same_app = false;
+        commons_log_info("GameStream", "Forcing launch: HDR configuration changed since last session");
     }
 
     if (reconnect_same_app) {
@@ -657,11 +657,45 @@ int gs_start_app(GS_CLIENT hnd, PSERVER_DATA server, STREAM_CONFIGURATION *confi
         commons_log_info("GameStream", "Launch URL: %s", log_url);
     }
 
-    if ((ret = http_request(hnd->http, url, data)) == GS_OK) {
-        server->currentGame = appId;
-    } else {
+    ret = http_request(hnd->http, url, data);
+    if (ret != GS_OK && forced_launch) {
+        /* Stock Sunshine rejects launch on a live session (always 400). Fall back to resume —
+         * resume on stock Sunshine still sends hdrMode and calls configure_display, so the
+         * display mode switch still happens without needing a virtual-display re-prepare. */
+        commons_log_info("GameStream", "Forced launch rejected (code %d); falling back to resume", ret);
+        http_data_free(data);
+        data = http_data_alloc();
+        reconnect_same_app = true;
+        action = "resume";
+        construct_url(hnd, url, sizeof(url), true, server->serverInfo.address, server_port(server, true), "resume",
+                      "appid=%d", appId);
+        append_launch_mode_param(url, sizeof(url), config->width, config->height, fps,
+                                 config->clientRefreshRateX100, is_gfe);
+        if (!is_gfe && config->clientRefreshRateX100 > 0) {
+            append_param(url, sizeof(url), "clientRefreshRateX100", "%d", config->clientRefreshRateX100);
+            append_param(url, sizeof(url), "displayRefreshRateMillihertz", "%d", config->clientRefreshRateX100 * 10);
+        }
+        append_param(url, sizeof(url), "additionalStates", "1");
+        append_param(url, sizeof(url), "sops", "%d", sops);
+        append_param(url, sizeof(url), "rikey", "%s", rikey_hex);
+        append_param(url, sizeof(url), "rikeyid", "%d", rikeyid);
+        append_param(url, sizeof(url), "surroundAudioInfo", "%d", surround_info);
+        if (surround_params) {
+            append_param(url, sizeof(url), "surroundParams", surround_params);
+        }
+        append_param(url, sizeof(url), "continuousAudio", "1");
+        /* Resume on non-GFE hosts always sends HDR params (!reconnect_same_app || !is_gfe = true). */
+        gs_append_hdr_launch_params(url, sizeof(url), config->supportedVideoFormats, hdr);
+        append_param(url, sizeof(url), "localAudioPlayMode", "%d", localaudio);
+        append_param(url, sizeof(url), "remoteControllersBitmap", "%d", gamepad_mask);
+        append_param(url, sizeof(url), "gcmap", "%d", gamepad_mask);
+        append_params_raw(url, sizeof(url), LiGetLaunchUrlQueryParameters());
+        ret = http_request(hnd->http, url, data);
+    }
+    if (ret != GS_OK) {
         goto cleanup;
     }
+    server->currentGame = appId;
 
     if ((ret = xml_status(data->memory, data->size) != GS_OK)) {
         if (data->memory != NULL && data->size > 0) {
