@@ -33,6 +33,10 @@ typedef struct known_host_t {
     appid_list_t *favs;
     appid_list_t *hidden;
     struct known_host_t *next;
+    bool last_session_known;
+    int last_session_app_id;
+    int last_session_video_formats;
+    bool last_session_hdr;
 } known_host_t;
 
 void known_hosts_node_free(known_host_t *node);

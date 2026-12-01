@@ -35,7 +35,8 @@ static void session_config_init(app_t *app, session_config_t *config, const SERV
 
 static void populate_hdr_info_vui(SS4S_VideoHDRInfo *info, const STREAM_CONFIGURATION *config);
 
-session_t *session_create(app_t *app, const CONFIGURATION *config, const SERVER_DATA *server, const APP_LIST *gs_app) {
+session_t *session_create(app_t *app, const CONFIGURATION *config, const SERVER_DATA *server, const APP_LIST *gs_app,
+                          bool force_relaunch) {
     session_t *session = malloc(sizeof(session_t));
     SDL_memset(session, 0, sizeof(session_t));
     session_config_init(app, &session->config, server, config);
@@ -64,6 +65,7 @@ session_t *session_create(app_t *app, const CONFIGURATION *config, const SERVER_
     }
     session->app_id = gs_app->id;
     session->app_name = strdup(gs_app->name);
+    session->force_relaunch = force_relaunch;
     session->mutex = SDL_CreateMutex();
     session->cond = SDL_CreateCond();
 #if FEATURE_EMBEDDED_SHELL

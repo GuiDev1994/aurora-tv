@@ -186,6 +186,21 @@ bool pcmanager_set_wake_settings(pcmanager_t *manager, const uuidstr_t *uuid, in
     return true;
 }
 
+void pcmanager_set_last_session(pcmanager_t *manager, const uuidstr_t *uuid, int app_id, int video_formats, bool hdr) {
+    pcmanager_lock(manager);
+    pclist_t *node = pclist_find_by_uuid(manager, uuid);
+    if (!node) {
+        pcmanager_unlock(manager);
+        return;
+    }
+    node->last_session_known = true;
+    node->last_session_app_id = app_id;
+    node->last_session_video_formats = video_formats;
+    node->last_session_hdr = hdr;
+    pcmanager_unlock(manager);
+    pcmanager_save_known_hosts(manager);
+}
+
 const pclist_t *pcmanager_node(pcmanager_t *manager, const uuidstr_t *uuid) {
     return pclist_find_by_uuid(manager, uuid);
 }

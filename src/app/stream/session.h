@@ -90,7 +90,8 @@ typedef struct session_t session_t;
 
 #include "stream/input/session_input.h"
 
-session_t *session_create(app_t *app, const app_settings_t *config, const SERVER_DATA *server, const APP_LIST *gs_app);
+session_t *session_create(app_t *app, const app_settings_t *config, const SERVER_DATA *server, const APP_LIST *gs_app,
+                          bool force_relaunch);
 
 stream_input_t *session_get_input(session_t *session);
 
