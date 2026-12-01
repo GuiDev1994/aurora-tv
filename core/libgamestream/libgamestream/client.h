@@ -47,6 +47,10 @@ typedef struct _SERVER_DATA {
     bool unsupported;
     bool isGfe;
     int currentGame;
+    /** Video format mask and HDR flag used when the current session was launched.
+     *  Used to detect HDR configuration changes between pause and resume. */
+    int currentSessionVideoFormats;
+    bool currentSessionHdr;
     int serverMajorVersion;
     const char *gsVersion;
     int wake_method;

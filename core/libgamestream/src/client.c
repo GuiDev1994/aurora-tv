@@ -565,14 +565,18 @@ int gs_start_app(GS_CLIENT hnd, PSERVER_DATA server, STREAM_CONFIGURATION *confi
     /* Resume only when reconnecting to the same app already running on the host.
      * Switching apps (e.g. game -> Desktop) must use launch, not resume. */
     bool reconnect_same_app = server->currentGame != 0 && server->currentGame == appId;
-    /* Sunshine forks (Vibepollo/Apollo): use launch when HDR is requested so the host
-     * reconfigures virtual display and HDR profile. Resume can leave stale state after
-     * Desktop <-> game switches or RTX HDR profile changes. */
-    if (!is_gfe && (config->supportedVideoFormats & VIDEO_FORMAT_MASK_10BIT)) {
-        if (reconnect_same_app) {
-            commons_log_info("GameStream", "Forcing launch (not resume) for HDR stream on Sunshine host");
+    /* Sunshine forks (Vibepollo/Apollo): a resume carries over the previous session's
+     * virtual-display and HDR profile without renegotiation. Only force launch when the
+     * HDR configuration has actually changed since the session was started — e.g. the user
+     * toggled HDR or switched between 10-bit SDR and HDR. When the settings are identical,
+     * resume is safe and correctly reconnects to the running session. */
+    if (!is_gfe && reconnect_same_app && (config->supportedVideoFormats & VIDEO_FORMAT_MASK_10BIT)) {
+        bool hdr_changed = (config->supportedVideoFormats != server->currentSessionVideoFormats) ||
+                           (hdr != server->currentSessionHdr);
+        if (hdr_changed) {
+            commons_log_info("GameStream", "Forcing launch (not resume): HDR settings changed since session was started");
+            reconnect_same_app = false;
         }
-        reconnect_same_app = false;
     }
 
     if (reconnect_same_app) {
@@ -659,6 +663,8 @@ int gs_start_app(GS_CLIENT hnd, PSERVER_DATA server, STREAM_CONFIGURATION *confi
 
     if ((ret = http_request(hnd->http, url, data)) == GS_OK) {
         server->currentGame = appId;
+        server->currentSessionVideoFormats = config->supportedVideoFormats;
+        server->currentSessionHdr = hdr;
     } else {
         goto cleanup;
     }
@@ -727,6 +733,8 @@ int gs_quit_app(GS_CLIENT hnd, PSERVER_DATA server) {
     }
     if (ret == GS_OK) {
         server->currentGame = 0;
+        server->currentSessionVideoFormats = 0;
+        server->currentSessionHdr = false;
     }
 
     cleanup:
