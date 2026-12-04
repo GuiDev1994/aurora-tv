@@ -76,12 +76,6 @@ int session_worker(session_t *session) {
     session->webos_game_mode = NULL;
 #endif
 
-#if FEATURE_INPUT_EVMOUSE
-    if (!session->config.view_only && session->config.hardware_mouse) {
-        session_evmouse_wait_ready(&session->input.evmouse);
-    }
-#endif
-
 #if TARGET_WEBOS
     /* USB/net buffers must land before UDP sockets (LiStartConnection). */
     stream_prio = webos_stream_priority_enter();
