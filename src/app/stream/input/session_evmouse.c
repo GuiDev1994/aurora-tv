@@ -29,6 +29,11 @@
 
 #include <SDL.h>
 
+#if TARGET_WEBOS
+/* platform/webos/sdl_webos_sdl3.c: forwards to webOS SDL3. */
+extern bool SDL_webOSCursorVisibility(bool visible);
+#endif
+
 #define EVMOUSE_MAX_DEVS 8
 #define EVMOUSE_MAX_NODES 64
 #define EVMOUSE_RESCAN_MS 2000u
@@ -666,7 +671,7 @@ static session_evmouse_reader_t *reader_start(app_t *app, session_t *session) {
 
 static void tv_pointer_set(bool visible) {
 #if TARGET_WEBOS
-    if (!SDL_webOSCursorVisibility(visible ? SDL_TRUE : SDL_FALSE)) {
+    if (!SDL_webOSCursorVisibility(visible)) {
         commons_log_warn("EvMouse", "Could not %s the TV pointer", visible ? "show" : "hide");
         return;
     }
