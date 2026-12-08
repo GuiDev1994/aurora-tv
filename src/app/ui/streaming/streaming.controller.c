@@ -552,6 +552,12 @@ static void on_view_created(lv_fragment_t *self, lv_obj_t *view) {
 
     stats_bind(controller);
 
+#if TARGET_WEBOS
+    if (controller->global->settings.block_tv_app_keys) {
+        /* Live surface property: keeps the gamepad View button from opening the Gaming Portal. */
+        SDL_SetHint("SDL_WEBOS_ACCESS_POLICY_KEYACTION_LAUNCH_APP", "false");
+    }
+#endif
     /* Capture system shortcuts during the stream. Keep the launcher's window input
      * behavior on webOS 6 so Bluetooth mouse and keyboard can share the stream. */
 #if TARGET_WEBOS
@@ -615,6 +621,8 @@ static void on_delete_obj(lv_fragment_t *self, lv_obj_t *view) {
     lv_group_del(controller->group);
 
 #if TARGET_WEBOS
+    /* Hand the remote's Settings and "..." buttons back to the TV. */
+    SDL_SetHint("SDL_WEBOS_ACCESS_POLICY_KEYACTION_LAUNCH_APP", "true");
     if (controller->global->os_info.version.major == 6) {
         return;
     }

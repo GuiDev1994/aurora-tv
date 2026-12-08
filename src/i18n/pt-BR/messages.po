@@ -952,3 +952,9 @@ msgstr "Online"
 
 msgid "Playing"
 msgstr "Em jogo"
+
+msgid "Block LG Gaming Portal while streaming"
+msgstr "Bloquear o LG Gaming Portal durante o stream"
+
+msgid "Stops the gamepad View button from opening the Gaming Portal (webOS 26). The remote's Settings and \"...\" buttons also stop working during the stream."
+msgstr "Impede que o botão View do gamepad abra o Gaming Portal (webOS 26). Os botões de configurações e \"...\" do controle remoto também deixam de funcionar durante o stream."

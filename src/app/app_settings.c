@@ -202,6 +202,7 @@ void settings_initialize(app_settings_t *config, char *conf_dir) {
     /* Home/Win need KEYS_HOME; default capture on so Meta reaches the host too. */
     config->syskey_capture = true;
     config->home_key_to_host = false;
+    config->block_tv_app_keys = false;
     config->audio_sequential_pts = true;
     /* Auto pairs audio with the video module (SMP/NDL). */
     set_string(&config->audio_backend, "auto");
@@ -283,6 +284,7 @@ bool settings_save(app_settings_t *config) {
     ini_write_int(fp, "stick_deadzone", config->stick_deadzone);
     ini_write_bool(fp, "syskey_capture", config->syskey_capture);
     ini_write_bool(fp, "home_key_to_host", config->home_key_to_host);
+    ini_write_bool(fp, "block_tv_app_keys", config->block_tv_app_keys);
     ini_write_bool(fp, "report_gamepad_battery", config->report_gamepad_battery);
 
     ini_write_section(fp, "video");
@@ -568,6 +570,8 @@ static int settings_parse(app_settings_t *config, const char *section, const cha
         config->syskey_capture = INI_IS_TRUE(value);
     } else if (INI_NAME_MATCH("home_key_to_host")) {
         config->home_key_to_host = INI_IS_TRUE(value);
+    } else if (INI_NAME_MATCH("block_tv_app_keys")) {
+        config->block_tv_app_keys = INI_IS_TRUE(value);
     } else if (INI_FULL_MATCH("video", "decoder")) {
         set_string(&config->decoder, value);
     } else if (INI_FULL_MATCH("audio", "backend")) {

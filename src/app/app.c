@@ -103,9 +103,12 @@ int app_init(app_t *app, app_settings_loader *settings_loader, int argc, char *a
     /* webOS 8 and later gate the keyboard super key behind its own policy; older
      * releases ignore the property (upstream cf96ecc7). */
     SDL_SetHint(SDL_HINT_WEBOS_ACCESS_POLICY_KEYS_META, "true");
-    /* On webOS 26 the gamepad View button opens the LG Gaming Portal over the app.
-     * SDL-webOS 3.4.16-webos.6 and later honor this (upstream b4ece85e). */
-    SDL_SetHint(SDL_HINT_WEBOS_ACCESS_POLICY_KEYACTION_LAUNCH_APP, "false");
+    /* System key actions may launch apps over Aurora: the remote's Settings and "..." buttons
+     * are such actions, and "false" made them do nothing anywhere in the app. On webOS 26 the
+     * gamepad View button is one too (LG Gaming Portal), so Input -> "Block LG Gaming Portal
+     * while streaming" turns this off for the stream only (streaming.controller.c); the
+     * compositor re-reads the property from the live surface. */
+    SDL_SetHint(SDL_HINT_WEBOS_ACCESS_POLICY_KEYACTION_LAUNCH_APP, "true");
     /* webOS's network-input-service exposes the virtual Smart Remote (9998:9998) as a
      * game controller, which became an extra gamepad on the host. SDL-webOS ignores it
      * itself only from 2.30.12-webos.8; the SDL3 build Aurora ships does not (upstream 08cb7668). */

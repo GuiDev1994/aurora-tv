@@ -77,6 +77,11 @@ static lv_obj_t *create_obj(lv_fragment_t *self, lv_obj_t *container) {
     pref_checkbox(view, locstr("Send Home button to the computer"), &app_configuration->home_key_to_host, false);
     pref_desc_label(view, locstr("On: the remote's Home button works as the Windows Home key during a stream. "
                                  "Off: it opens the TV home screen."), false);
+    pref_checkbox(view, locstr("Block LG Gaming Portal while streaming"), &app_configuration->block_tv_app_keys,
+                  false);
+    pref_desc_label(view, locstr("Stops the gamepad View button from opening the Gaming Portal (webOS 26). "
+                                 "The remote's Settings and \"...\" buttons also stop working during the stream."),
+                    false);
 #endif
 
     pref_header(view, locstr("Mouse"));

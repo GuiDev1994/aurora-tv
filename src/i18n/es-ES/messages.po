@@ -1201,3 +1201,9 @@ msgstr "Latencia del decodificador"
 #: src/app/ui/streaming/streaming.view.c:223
 msgid "CPU / RAM"
 msgstr "CPU / RAM"
+
+msgid "Block LG Gaming Portal while streaming"
+msgstr "Bloquear LG Gaming Portal durante la transmisión"
+
+msgid "Stops the gamepad View button from opening the Gaming Portal (webOS 26). The remote's Settings and \"...\" buttons also stop working during the stream."
+msgstr "Impide que el botón View del mando abra el Gaming Portal (webOS 26). Los botones de ajustes y «...» del mando a distancia también dejan de funcionar durante la transmisión."

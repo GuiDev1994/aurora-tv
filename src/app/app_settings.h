@@ -81,6 +81,10 @@ typedef struct app_settings_t {
     /** webOS: remote Home during a stream goes to the host as Windows Home (VK_HOME) instead of
      * opening the TV home screen. Off by default (TV behaviour, as before v1.3.1). */
     bool home_key_to_host;
+    /** webOS: while streaming, stop system key actions from opening another app over Aurora
+     * (on webOS 26 the gamepad View button opens the LG Gaming Portal). It also stops the remote's
+     * Settings and "..." buttons, so it is off by default and never applies outside a stream. */
+    bool block_tv_app_keys;
     bool hdr;   /* HDR10 (PQ) over HEVC Main10 or AV1 Main10 when host and decoder support it */
     /** Negotiate HEVC/AV1 Main10 without requiring HDR (SDR 10-bit; less banding). */
     bool force_10bit;
