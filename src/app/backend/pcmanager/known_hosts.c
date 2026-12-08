@@ -61,6 +61,11 @@ void pcmanager_load_known_hosts(pcmanager_t *manager) {
         node->hidden = cur->hidden;
         cur->hidden = NULL;
 
+        node->last_session_known = cur->last_session_known;
+        node->last_session_app_id = cur->last_session_app_id;
+        node->last_session_video_formats = cur->last_session_video_formats;
+        node->last_session_hdr = cur->last_session_hdr;
+
         if (!selected_set && cur->selected) {
             commons_log_info("PCManager", "Known host %s was selected", hosts->hostname);
             node->selected = true;
@@ -118,6 +123,11 @@ void pcmanager_save_known_hosts(pcmanager_t *manager) {
                 ini_write_int(fp, "hidden", idcur->id);
             }
         }
+        if (cur->last_session_known) {
+            ini_write_int(fp, "last_session_app_id", cur->last_session_app_id);
+            ini_write_int(fp, "last_session_video_formats", cur->last_session_video_formats);
+            ini_write_bool(fp, "last_session_hdr", cur->last_session_hdr);
+        }
     }
     fclose(fp);
 }
@@ -150,6 +160,13 @@ static int known_hosts_handle(known_host_t **list, const char *section, const ch
         appid_list_t *id_item = appid_list_new();
         id_item->id = SDL_atoi(value);
         host->hidden = appid_list_append(host->hidden, id_item);
+    } else if (INI_NAME_MATCH("last_session_app_id")) {
+        host->last_session_app_id = SDL_atoi(value);
+        host->last_session_known = true;
+    } else if (INI_NAME_MATCH("last_session_video_formats")) {
+        host->last_session_video_formats = SDL_atoi(value);
+    } else if (INI_NAME_MATCH("last_session_hdr")) {
+        host->last_session_hdr = INI_IS_TRUE(value);
     }
     return 1;
 }

@@ -90,8 +90,14 @@ Cross-cutting mechanics worth knowing before touching anything:
   `PltGetMicroseconds()`. Re-verify on every moonlight-common-c bump.
 - **Direct submit**: video sets `CAPABILITY_DIRECT_SUBMIT`, so `submitDecodeUnit` runs on
   the RTP receive thread. Anything that blocks in the feed path stops the socket from
-  being drained. Audio deliberately does *not* set it on webOS, because the NDL Opus 5.1
-  transcode is expensive enough to starve reception (issue #66).
+  being drained. Audio sets it too on webOS except in "5.1 audio mode" PCM, which decodes
+  Opus on the client (#66); `session_audio_prepare_callbacks()` picks it before
+  `LiStartConnection`. v1.2.3–v1.3.3 had it off for every mode: Limelight then queues audio in a
+  30-packet LBQ and flushes all 150 ms when it overflows, and #108 reports cuts from exactly v1.2.3.
+- **Stream keyboard grab**: the stream takes `SDL_SetWindowGrab` (mouse) but never
+  `SDL_SetWindowKeyboardGrab` on webOS. SDL's Wayland backend turns it into a
+  `zwp_keyboard_shortcuts_inhibitor`, and on a C5 the remote's Settings keys stopped working
+  for the whole stream. Home/Back/Exit/super come through the access-policy hints in `app_init`.
 - **Game grid** (`launcher/apps.controller.c`): `lv_gridview` cannot change its column count
   in place (`clear_rows()` skips the last row and the focused item), and `appitem_view()`
   sizes tiles only once. So when the "Game grid" setting (`launcher_grid_rows`) changes,
@@ -212,6 +218,15 @@ Do not make PCM the default.
 the previous one (Limelight delivers them in pairs). `audio_sequential_pts` (default on,
 `SS4S_NDL_AUDIO_SEQUENTIAL_PTS`) steps each stamp one frame past the last and sheds packets
 more than 4 frames ahead, so the stamp cannot ratchet. Watch `shed` in "Audio feed 1s".
+`audio_lead_ms` (default 20) is the jitter buffer: stamps go back to the clock only when the
+next slot is already in the past (`late` in "Audio feed 1s" = plane ran dry). Before that,
+any arrival gap over one frame re-anchored to now + lead, which left a hole and shed the burst
+that followed, so the lead absorbed no jitter.
+
+**7.1 is not possible on webOS** (checked 2026-11 against punktfunk/client-webos, measured on a
+G5 → Denon AVR): NDL's Opus plane decodes stereo or this one 5.1 layout only, NDL PCM 6ch plays
+but the AVR reports 2.0, and SDL audio is folded to 2ch by webOS. `ndl-webos5` advertising
+`maxChannels = 6` is correct; don't raise it. No other moonlight-tv/ss4s fork changes audio.
 
 Do **not** send Sunshine `surround-params` a second time on top of `642014523`.
 Do not "fix" 5.1 by deleting `surroundParams` again.
@@ -289,3 +304,25 @@ bitrate. Do not "fix" it by changing HEVC. For 120 fps, use HEVC.
   Nightjar's automatic start-bitrate test worse on a shaped link. `app_gs_client_new` sets
   `User-Agent: Aurora/<version> (<platform>)`, which Rubylight lists per device; a request
   without one clears it there, so new `GS_CLIENT`s must keep going through that function.
+- Rubylight's native API (`/api/native/v1` on the HTTPS port, paired certificate) is gated
+  by serverinfo's `NativeApiVersion`, which is 1 only over paired HTTPS. Its errors are JSON
+  bodies (`error.code`, `error.message` in plain English to show as is), and the shared curl
+  handle sets `CURLOPT_FAILONERROR`, which drops them: go through `http_request_keep_body`. The
+  host menu's "Restart PC" / "Shut down PC" read `GET /power` for a 30 s token and POST it
+  (Rubylight 3.6+; 3.0–3.5 answer 404). The device needs Rubylight's per-device "Restart and
+  shut down PC" grant, off by default; without it `/power` says so in `reason`. Use 6.1.0 or
+  newer: before it, a client that closed the connection right after reading the 202 (as
+  libgamestream does, `CURLOPT_FORBID_REUSE`) could leave the PC awake now and then.
+- Aurora is not a Rubylight-only client. Anything Rubylight-specific is gated on something
+  only Rubylight sends (serverinfo's `RustHostVersion` as `SERVER_DATA.isRubylight`,
+  `BandwidthProbeVersion`, an offer in DESCRIBE), and with Sunshine, Apollo, Vibepollo or GFE
+  Aurora behaves as before. Experimental "Adaptive bitrate" stays off with Rubylight: its
+  `/bitrate` request makes the host hand its own bitrate adaptation and packet pacing to the
+  client for the rest of the session, and Rubylight's controller is the better one.
+- Rubylight says why a device's latest stream failed in serverinfo's `RustHostLastFailure`
+  (English, cleared at the device's next launch). Aurora adds it to the error dialog after a
+  stream the host itself ended (termination -102 to -104 or a raw HRESULT, read from the
+  serverinfo refresh that follows every stream) and after a start refused in the RTSP
+  handshake by Rubylight 3.0+ (`bandwidthProbeVersion`, one extra serverinfo request). Other
+  hosts send no such field, so their errors read as before, and a stream ended without a
+  reason still shows no dialog.

@@ -41,3 +41,18 @@ bool SDL_webOSGetRefreshRate(int *rate) {
     }
     return fn(rate);
 }
+
+/* Shows or hides the TV's own pointer. sdl2-compat has no such call, and the SDL2 backport
+ * headers' version aborts against the TV's library (see lv_drv_sdl_key.c), so go to SDL3. */
+bool SDL_webOSCursorVisibility(bool visible) {
+    bool (*fn)(bool);
+    void *lib = sdl3_handle();
+    if (lib == NULL) {
+        return false;
+    }
+    fn = dlsym(lib, "SDL_webOSCursorVisibility");
+    if (fn == NULL) {
+        return false;
+    }
+    return fn(visible);
+}

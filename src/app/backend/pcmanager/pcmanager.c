@@ -82,6 +82,18 @@ bool pcmanager_probe_bandwidth(pcmanager_t *manager, const uuidstr_t *uuid, GS_B
     return true;
 }
 
+bool pcmanager_host_power(pcmanager_t *manager, const uuidstr_t *uuid, pcmanager_host_power_t *out,
+                          pcmanager_callback_t callback, void *userdata) {
+    const pclist_t *node = pcmanager_node(manager, uuid);
+    if (node == NULL || node->server == NULL || node->server->nativeApiVersion <= 0) {
+        return false;
+    }
+    worker_context_t *ctx = worker_context_new(manager, uuid, callback, userdata);
+    ctx->out = out;
+    pcmanager_worker_queue(manager, worker_host_power, ctx);
+    return true;
+}
+
 void pcmanager_request_update(pcmanager_t *manager, const uuidstr_t *uuid, pcmanager_callback_t callback,
                               void *userdata) {
     commons_log_info("PcManager", "Requesting update for %s", (const char *) uuid);
@@ -184,6 +196,21 @@ bool pcmanager_set_wake_settings(pcmanager_t *manager, const uuidstr_t *uuid, in
     pcmanager_unlock(manager);
     pcmanager_save_known_hosts(manager);
     return true;
+}
+
+void pcmanager_set_last_session(pcmanager_t *manager, const uuidstr_t *uuid, int app_id, int video_formats, bool hdr) {
+    pcmanager_lock(manager);
+    pclist_t *node = pclist_find_by_uuid(manager, uuid);
+    if (!node) {
+        pcmanager_unlock(manager);
+        return;
+    }
+    node->last_session_known = true;
+    node->last_session_app_id = app_id;
+    node->last_session_video_formats = video_formats;
+    node->last_session_hdr = hdr;
+    pcmanager_unlock(manager);
+    pcmanager_save_known_hosts(manager);
 }
 
 const pclist_t *pcmanager_node(pcmanager_t *manager, const uuidstr_t *uuid) {

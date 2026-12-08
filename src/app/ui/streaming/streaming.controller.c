@@ -552,22 +552,23 @@ static void on_view_created(lv_fragment_t *self, lv_obj_t *view) {
 
     stats_bind(controller);
 
-    /* Grab keyboard for the stream so USB F-keys / Home / Insert are not eaten by the
-     * compositor (webOS) or the desktop WM. On desktop, honor syskey_capture; on webOS
-     * always grab while streaming — F1–F12/Insert need it regardless of Meta capture. */
-#if defined(TARGET_WEBOS)
-    SDL_SetWindowGrab(controller->global->ui.window, SDL_TRUE);
-#if SDL_VERSION_ATLEAST(2, 0, 16)
-    SDL_SetWindowKeyboardGrab(controller->global->ui.window, SDL_TRUE);
-#endif
+    /* Capture system shortcuts during the stream. Keep the launcher's window input
+     * behavior on webOS 6 so Bluetooth mouse and keyboard can share the stream. */
+#if TARGET_WEBOS
+    if (controller->global->os_info.version.major != 6) {
 #else
     if (controller->global->settings.syskey_capture) {
+#endif
         SDL_SetWindowGrab(controller->global->ui.window, SDL_TRUE);
-#if SDL_VERSION_ATLEAST(2, 0, 16)
+        /* No keyboard grab on webOS. SDL's Wayland backend turns it into a
+         * zwp_keyboard_shortcuts_inhibitor, and once the compositor honors it the TV no longer
+         * acts on the remote's own keys (Settings, quick settings) for the whole stream. Home,
+         * Back, Exit and the keyboard super key come through the access-policy hints in
+         * app_init, and USB keyboards through the evdev grab in session_input. */
+#if SDL_VERSION_ATLEAST(2, 0, 16) && !TARGET_WEBOS
         SDL_SetWindowKeyboardGrab(controller->global->ui.window, SDL_TRUE);
 #endif
     }
-#endif
 #if TARGET_WEBOS
     /* AURORA_HIDE_OVERLAY=1 or /tmp/aurora_hide_overlay.enable: A/B video plane only.
      * Restart the stream after changing — mid-session toggle is not supported. */
@@ -613,8 +614,13 @@ static void on_delete_obj(lv_fragment_t *self, lv_obj_t *view) {
     app_input_set_group(&controller->global->ui.input, NULL);
     lv_group_del(controller->group);
 
+#if TARGET_WEBOS
+    if (controller->global->os_info.version.major == 6) {
+        return;
+    }
+#endif
     SDL_SetWindowGrab(controller->global->ui.window, SDL_FALSE);
-#if SDL_VERSION_ATLEAST(2, 0, 16)
+#if SDL_VERSION_ATLEAST(2, 0, 16) && !TARGET_WEBOS
     SDL_SetWindowKeyboardGrab(controller->global->ui.window, SDL_FALSE);
 #endif
 }
@@ -729,6 +735,7 @@ static void hide_overlay_impl(streaming_controller_t *controller) {
     }
     overlay_showing = false;
     app_set_mouse_grab(&controller->global->input, true);
+    session_set_mouse_grab(controller->global->session, true);
     streaming_enter_fullscreen(controller->global->session);
 }
 

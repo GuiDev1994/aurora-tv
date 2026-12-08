@@ -18,6 +18,7 @@
  */
 
 #include "http.h"
+#include "json.h"
 #include "xml.h"
 #include "client.h"
 #include "errors.h"
@@ -38,6 +39,7 @@
 #include <mbedtls/pk.h>
 #include <mbedtls/x509_crt.h>
 #include <mbedtls/error.h>
+#include <curl/curl.h>
 
 #include "uuidstr.h"
 
@@ -200,7 +202,8 @@ int gs_pair(GS_CLIENT hnd, PSERVER_DATA server, const char *pin) {
     // Send the salt and get the server cert. This doesn't have a read timeout
     // because the user must enter the PIN before the server responds
     construct_url(hnd, url, sizeof(url), false, server->serverInfo.address, server_port(server, false), "pair",
-                  "devicename=roth&updateState=1&phrase=getservercert&salt=%s&clientcert=%s", salt_hex, hnd->cert_hex);
+                  "devicename=%s&updateState=1&phrase=getservercert&salt=%s&clientcert=%s", hnd->device_name, salt_hex,
+                  hnd->cert_hex);
     data = http_data_alloc();
 
     if ((ret = http_request(hnd->http, url, data)) != GS_OK) {
@@ -267,7 +270,7 @@ int gs_pair(GS_CLIENT hnd, PSERVER_DATA server, const char *pin) {
 
     // Send the encrypted challenge to the server
     construct_url(hnd, url, sizeof(url), false, server->serverInfo.address, server_port(server, false), "pair",
-                  "devicename=roth&updateState=1&clientchallenge=%s", encrypted_challenge_hex);
+                  "devicename=%s&updateState=1&clientchallenge=%s", hnd->device_name, encrypted_challenge_hex);
     if ((ret = http_request(hnd->http, url, data)) != GS_OK) {
         goto cleanup;
     }
@@ -329,7 +332,7 @@ int gs_pair(GS_CLIENT hnd, PSERVER_DATA server, const char *pin) {
     bytes_to_hex(challenge_response_encrypted, challenge_response_hex, 32);
 
     construct_url(hnd, url, sizeof(url), false, server->serverInfo.address, server_port(server, false), "pair",
-                  "devicename=rothupdateState=1&serverchallengeresp=%s", challenge_response_hex);
+                  "devicename=%s&updateState=1&serverchallengeresp=%s", hnd->device_name, challenge_response_hex);
     if ((ret = http_request(hnd->http, url, data)) != GS_OK) {
         goto cleanup;
     }
@@ -399,7 +402,7 @@ int gs_pair(GS_CLIENT hnd, PSERVER_DATA server, const char *pin) {
     bytes_to_hex((unsigned char *) &client_pairing_secret, client_pairing_secret_hex, sizeof(client_pairing_secret));
 
     construct_url(hnd, url, sizeof(url), false, server->serverInfo.address, server_port(server, false), "pair",
-                  "devicename=roth&updateState=1&clientpairingsecret=%s", client_pairing_secret_hex);
+                  "devicename=%s&updateState=1&clientpairingsecret=%s", hnd->device_name, client_pairing_secret_hex);
     if ((ret = http_request(hnd->http, url, data)) != GS_OK) {
         goto cleanup;
     }
@@ -420,7 +423,7 @@ int gs_pair(GS_CLIENT hnd, PSERVER_DATA server, const char *pin) {
 
     // Do the initial challenge (seems neccessary for us to show as paired)
     construct_url(hnd, url, sizeof(url), true, server->serverInfo.address, server_port(server, true), "pair",
-                  "devicename=roth&updateState=1&phrase=pairchallenge");
+                  "devicename=%s&updateState=1&phrase=pairchallenge", hnd->device_name);
     if ((ret = http_request(hnd->http, url, data)) != GS_OK) {
         goto cleanup;
     }
@@ -515,7 +518,7 @@ void gs_append_hdr_launch_params(char *url, size_t url_len, int supported_video_
 }
 
 int gs_start_app(GS_CLIENT hnd, PSERVER_DATA server, STREAM_CONFIGURATION *config, int appId, bool is_gfe, bool sops,
-                 bool localaudio, int gamepad_mask, const char* surround_params, bool hdr) {
+                 bool localaudio, int gamepad_mask, const char* surround_params, bool hdr, bool force_relaunch) {
     int ret = GS_OK;
     char *result = NULL;
     HTTP_DATA *data = NULL;
@@ -565,14 +568,14 @@ int gs_start_app(GS_CLIENT hnd, PSERVER_DATA server, STREAM_CONFIGURATION *confi
     /* Resume only when reconnecting to the same app already running on the host.
      * Switching apps (e.g. game -> Desktop) must use launch, not resume. */
     bool reconnect_same_app = server->currentGame != 0 && server->currentGame == appId;
-    /* Sunshine forks (Vibepollo/Apollo): use launch when HDR is requested so the host
-     * reconfigures virtual display and HDR profile. Resume can leave stale state after
-     * Desktop <-> game switches or RTX HDR profile changes. */
-    if (!is_gfe && (config->supportedVideoFormats & VIDEO_FORMAT_MASK_10BIT)) {
-        if (reconnect_same_app) {
-            commons_log_info("GameStream", "Forcing launch (not resume) for HDR stream on Sunshine host");
-        }
+    /* Sunshine forks (Vibepollo/Apollo): force launch when HDR configuration changed since
+     * the last session so the host renegotiates its virtual display and HDR profile.
+     * Only applies to 10-bit streams where HDR profile matters. */
+    bool forced_launch = !is_gfe && reconnect_same_app && force_relaunch &&
+                         (config->supportedVideoFormats & VIDEO_FORMAT_MASK_10BIT);
+    if (forced_launch) {
         reconnect_same_app = false;
+        commons_log_info("GameStream", "Forcing launch: HDR configuration changed since last session");
     }
 
     if (reconnect_same_app) {
@@ -657,11 +660,45 @@ int gs_start_app(GS_CLIENT hnd, PSERVER_DATA server, STREAM_CONFIGURATION *confi
         commons_log_info("GameStream", "Launch URL: %s", log_url);
     }
 
-    if ((ret = http_request(hnd->http, url, data)) == GS_OK) {
-        server->currentGame = appId;
-    } else {
+    ret = http_request(hnd->http, url, data);
+    if (ret != GS_OK && forced_launch) {
+        /* Stock Sunshine rejects launch on a live session (always 400). Fall back to resume —
+         * resume on stock Sunshine still sends hdrMode and calls configure_display, so the
+         * display mode switch still happens without needing a virtual-display re-prepare. */
+        commons_log_info("GameStream", "Forced launch rejected (code %d); falling back to resume", ret);
+        http_data_free(data);
+        data = http_data_alloc();
+        reconnect_same_app = true;
+        action = "resume";
+        construct_url(hnd, url, sizeof(url), true, server->serverInfo.address, server_port(server, true), "resume",
+                      "appid=%d", appId);
+        append_launch_mode_param(url, sizeof(url), config->width, config->height, fps,
+                                 config->clientRefreshRateX100, is_gfe);
+        if (!is_gfe && config->clientRefreshRateX100 > 0) {
+            append_param(url, sizeof(url), "clientRefreshRateX100", "%d", config->clientRefreshRateX100);
+            append_param(url, sizeof(url), "displayRefreshRateMillihertz", "%d", config->clientRefreshRateX100 * 10);
+        }
+        append_param(url, sizeof(url), "additionalStates", "1");
+        append_param(url, sizeof(url), "sops", "%d", sops);
+        append_param(url, sizeof(url), "rikey", "%s", rikey_hex);
+        append_param(url, sizeof(url), "rikeyid", "%d", rikeyid);
+        append_param(url, sizeof(url), "surroundAudioInfo", "%d", surround_info);
+        if (surround_params) {
+            append_param(url, sizeof(url), "surroundParams", surround_params);
+        }
+        append_param(url, sizeof(url), "continuousAudio", "1");
+        /* Resume on non-GFE hosts always sends HDR params (!reconnect_same_app || !is_gfe = true). */
+        gs_append_hdr_launch_params(url, sizeof(url), config->supportedVideoFormats, hdr);
+        append_param(url, sizeof(url), "localAudioPlayMode", "%d", localaudio);
+        append_param(url, sizeof(url), "remoteControllersBitmap", "%d", gamepad_mask);
+        append_param(url, sizeof(url), "gcmap", "%d", gamepad_mask);
+        append_params_raw(url, sizeof(url), LiGetLaunchUrlQueryParameters());
+        ret = http_request(hnd->http, url, data);
+    }
+    if (ret != GS_OK) {
         goto cleanup;
     }
+    server->currentGame = appId;
 
     if ((ret = xml_status(data->memory, data->size) != GS_OK)) {
         if (data->memory != NULL && data->size > 0) {
@@ -783,6 +820,7 @@ GS_CLIENT gs_new(const char *keydir) {
     }
     hnd->http = http;
     gs_set_timeout(hnd, 5);
+    gs_set_device_name(hnd, NULL);
     return hnd;
 }
 
@@ -791,6 +829,32 @@ void gs_destroy(GS_CLIENT hnd) {
     mbedtls_x509_crt_free(&hnd->cert);
     http_destroy(hnd->http);
     free((void *) hnd);
+}
+
+void gs_set_device_name(GS_CLIENT hnd, const char *name) {
+    if (name == NULL || name[0] == '\0') {
+        name = DEVICE_NAME_DEFAULT;
+    }
+    size_t len = strlen(name);
+    if (len > DEVICE_NAME_MAX_BYTES) {
+        // Cut on a UTF-8 character boundary
+        len = DEVICE_NAME_MAX_BYTES;
+        while (len > 0 && (name[len] & 0xC0) == 0x80) {
+            len--;
+        }
+        if (len == 0) {
+            name = DEVICE_NAME_DEFAULT;
+            len = strlen(name);
+        }
+    }
+    char *escaped = curl_easy_escape(NULL, name, (int) len);
+    if (escaped == NULL) {
+        strncpy(hnd->device_name, DEVICE_NAME_DEFAULT, sizeof(hnd->device_name) - 1);
+        return;
+    }
+    strncpy(hnd->device_name, escaped, sizeof(hnd->device_name) - 1);
+    hnd->device_name[sizeof(hnd->device_name) - 1] = '\0';
+    curl_free(escaped);
 }
 
 void gs_set_timeout(GS_CLIENT hnd, int timeout_secs) {
@@ -832,6 +896,9 @@ static int load_server_status(GS_CLIENT hnd, PSERVER_DATA server) {
         char *httpsPortText = NULL;
         char *externalPortText = NULL;
         char *bandwidthProbeText = NULL;
+        char *nativeApiText = NULL;
+        char *rustHostText = NULL;
+        char *lastFailureText = NULL;
 
         ret = GS_INVALID;
 
@@ -914,7 +981,19 @@ static int load_server_status(GS_CLIENT hnd, PSERVER_DATA server) {
             goto cleanup;
         }
 
+        if (xml_search(data->memory, data->size, "RustHostLastFailure", &lastFailureText) != GS_OK) {
+            goto cleanup;
+        }
+
         if (xml_search(data->memory, data->size, "BandwidthProbeVersion", &bandwidthProbeText) != GS_OK) {
+            goto cleanup;
+        }
+
+        if (xml_search(data->memory, data->size, "NativeApiVersion", &nativeApiText) != GS_OK) {
+            goto cleanup;
+        }
+
+        if (xml_search(data->memory, data->size, "RustHostVersion", &rustHostText) != GS_OK) {
             goto cleanup;
         }
 
@@ -943,6 +1022,14 @@ static int load_server_status(GS_CLIENT hnd, PSERVER_DATA server) {
         server->httpsPort = httpsPortText == NULL ? 0 : (int) strtol(httpsPortText, NULL, 0);
         server->extPort = externalPortText == NULL ? 0 : (int) strtol(externalPortText, NULL, 0);
         server->bandwidthProbeVersion = bandwidthProbeText == NULL ? 0 : (int) strtol(bandwidthProbeText, NULL, 10);
+        server->nativeApiVersion = nativeApiText == NULL ? 0 : (int) strtol(nativeApiText, NULL, 10);
+        server->isRubylight = rustHostText != NULL && rustHostText[0] != '\0';
+        free(server->lastFailure);
+        server->lastFailure = lastFailureText != NULL && lastFailureText[0] != 0 ? lastFailureText : NULL;
+        if (server->lastFailure == NULL) {
+            free(lastFailureText);
+        }
+        lastFailureText = NULL;
 
         if (strstr(stateText, "_SERVER_BUSY") == NULL) {
             // After GFE 2.8, current game remains set even after streaming
@@ -973,8 +1060,17 @@ static int load_server_status(GS_CLIENT hnd, PSERVER_DATA server) {
             free(serverCodecModeSupportText);
         }
 
+        if (rustHostText != NULL) {
+            free(rustHostText);
+        }
+        free(lastFailureText);
+
         if (bandwidthProbeText != NULL) {
             free(bandwidthProbeText);
+        }
+
+        if (nativeApiText != NULL) {
+            free(nativeApiText);
         }
 
         i++;
@@ -1024,24 +1120,23 @@ static int resolve_ports(GS_CLIENT hnd, const char *address, uint16_t port, uint
     return ret;
 }
 
+/* scheme://host:port, with an IPv6 host in brackets and GameStream's default port for 0. */
+static size_t base_url(char *url, size_t ulen, bool secure, const char *address, uint16_t port) {
+    if (port == 0) {
+        port = secure ? 47984 : 47989;
+    }
+    return (size_t) snprintf(url, ulen, strchr(address, ':') != NULL ? "%s://[%s]:%u" : "%s://%s:%u",
+                             secure ? "https" : "http", address, port);
+}
+
 static bool construct_url(GS_CLIENT hnd, char *url, size_t ulen, bool secure, const char *address, uint16_t port,
                           const char *action, const char *fmt, ...) {
     uuidstr_t uuid;
     if (!uuidstr_random(&uuid)) {
         return false;
     }
-    if (port == 0) {
-        port = secure ? 47984 : 47989;
-    }
-    char *const proto = secure ? "https" : "http";
-    size_t w_len = snprintf(url, ulen, "%s://", proto);
-    bool is_ipv6 = strchr(address, ':') != NULL;
-    if (is_ipv6) {
-        w_len += snprintf(url + w_len, ulen - w_len, "[%s]", address);
-    } else {
-        w_len += snprintf(url + w_len, ulen - w_len, "%s", address);
-    }
-    w_len += snprintf(url + w_len, ulen - w_len, ":%u/%s?uniqueid=%s&uuid=%.*s", port, action, hnd->unique_id, 36,
+    size_t w_len = base_url(url, ulen, secure, address, port);
+    w_len += snprintf(url + w_len, ulen - w_len, "/%s?uniqueid=%s&uuid=%.*s", action, hnd->unique_id, 36,
                       uuid.data);
     if (fmt) {
         char params[4096];
@@ -1232,4 +1327,94 @@ int gs_probe_bandwidth(GS_CLIENT hnd, const SERVER_DATA *server, GS_BANDWIDTH_PR
         probe->retry_after_secs = result.retry_after;
     }
     return ret;
+}
+
+static int native_request(GS_CLIENT hnd, const SERVER_DATA *server, const char *path, const char *json_body,
+                          HTTP_DATA *data, GS_NATIVE_STATUS *status) {
+    memset(status, 0, sizeof(*status));
+    char url[1024];
+    size_t w_len = base_url(url, sizeof(url), true, server->serverInfo.address, server_port(server, true));
+    snprintf(url + w_len, sizeof(url) - w_len, "/api/native/v1/%s", path);
+    long http_status = 0;
+    int ret = http_request_keep_body(hnd->http, url, json_body, 10, data, &http_status);
+    if (ret != GS_OK) {
+        return ret;
+    }
+    status->http_status = (int) http_status;
+    if (http_status >= 200 && http_status < 300) {
+        return GS_OK;
+    }
+    char *code = gs_json_string(data->memory, data->size, "error.code");
+    char *message = gs_json_string(data->memory, data->size, "error.message");
+    snprintf(status->code, sizeof(status->code), "%s", code != NULL ? code : "");
+    snprintf(status->message, sizeof(status->message), "%s", message != NULL ? message : "");
+    free(code);
+    free(message);
+    commons_log_warn("GameStream", "Native %s answered HTTP %ld %s: %s", path, http_status, status->code,
+                     status->message);
+    if (status->message[0] != '\0') {
+        return gs_set_error(GS_FAILED, "%s", status->message);
+    }
+    return gs_set_error(GS_FAILED, "Host answered HTTP %ld", http_status);
+}
+
+int gs_get_host_power(GS_CLIENT hnd, const SERVER_DATA *server, GS_HOST_POWER *power, GS_NATIVE_STATUS *status) {
+    if (!hnd || !server || !power || !status) {
+        return GS_INVALID;
+    }
+    memset(power, 0, sizeof(*power));
+    HTTP_DATA *data = http_data_alloc();
+    int ret = native_request(hnd, server, "power", NULL, data, status);
+    if (ret == GS_OK && !gs_host_power_parse(data->memory, data->size, power)) {
+        ret = gs_set_error(GS_INVALID, "Host answered no power state");
+    }
+    http_data_free(data);
+    return ret;
+}
+
+bool gs_host_power_parse(const char *json, size_t len, GS_HOST_POWER *power) {
+    memset(power, 0, sizeof(*power));
+    if (!gs_json_bool(json, len, "restart.available", &power->restart.available) ||
+        !gs_json_bool(json, len, "shutdown.available", &power->shutdown.available)) {
+        return false;
+    }
+    power->restart.reason = gs_json_string(json, len, "restart.reason");
+    power->shutdown.reason = gs_json_string(json, len, "shutdown.reason");
+    power->token = gs_json_string(json, len, "token");
+    gs_json_bool(json, len, "wake_from_off", &power->wake_from_off);
+    power->last_refusal = gs_json_string(json, len, "last_refusal");
+    return true;
+}
+
+const GS_POWER_ACTION *gs_host_power_get_action(const GS_HOST_POWER *power, GS_POWER_KIND kind) {
+    return kind == GS_POWER_RESTART ? &power->restart : &power->shutdown;
+}
+
+int gs_host_power_action(GS_CLIENT hnd, const SERVER_DATA *server, GS_POWER_KIND kind, const char *token,
+                         GS_NATIVE_STATUS *status) {
+    if (!hnd || !server || !status || token == NULL || token[0] == '\0' ||
+        strspn(token, "0123456789abcdefABCDEF") != strlen(token) || strlen(token) > 128) {
+        return gs_set_error(GS_INVALID, "No power token");
+    }
+    char body[160];
+    snprintf(body, sizeof(body), "{\"token\":\"%s\"}", token);
+    const char *path = kind == GS_POWER_RESTART ? "power/restart" : "power/shutdown";
+    HTTP_DATA *data = http_data_alloc();
+    int ret = native_request(hnd, server, path, body, data, status);
+    http_data_free(data);
+    if (ret == GS_OK) {
+        commons_log_info("GameStream", "Host accepted %s (HTTP %d)", path, status->http_status);
+    }
+    return ret;
+}
+
+void gs_host_power_clear(GS_HOST_POWER *power) {
+    if (power == NULL) {
+        return;
+    }
+    free(power->restart.reason);
+    free(power->shutdown.reason);
+    free(power->token);
+    free(power->last_refusal);
+    memset(power, 0, sizeof(*power));
 }

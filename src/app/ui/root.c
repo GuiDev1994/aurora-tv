@@ -202,6 +202,7 @@ bool ui_dispatch_userevent(app_t *app, int which, void *data1, void *data2) {
                 }
                 if (session_start_input(app->session)) {
                     app_set_mouse_grab(&app->input, true);
+                    session_set_mouse_grab(app->session, true);
                 }
                 app_set_keep_awake(app, true);
                 streaming_enter_fullscreen(app->session);
@@ -221,6 +222,7 @@ bool ui_dispatch_userevent(app_t *app, int which, void *data1, void *data2) {
                 app_set_keep_awake(app, false);
                 if (session_has_input(app->session)) {
                     app_set_mouse_grab(&app->input, false);
+                    session_set_mouse_grab(app->session, false);
                     session_stop_input(app->session);
                 }
 //                ui_stream_render = NULL;
@@ -401,8 +403,9 @@ static SDL_AssertState app_assertion_handler_ui(const SDL_AssertData *data, void
 
 static void session_error() {
     static const char *btn_texts[] = {translatable("OK"), ""};
-    lv_obj_t *dialog = lv_msgbox_create_i18n(NULL, locstr("Failed to start streaming"), streaming_errmsg,
-                                             btn_texts, false);
+    const char *title = streaming_errno == STREAMING_ERROR_HOST_ENDED ? locstr("The PC ended the stream")
+                                                                      : locstr("Failed to start streaming");
+    lv_obj_t *dialog = lv_msgbox_create_i18n(NULL, title, streaming_errmsg, btn_texts, false);
     lv_obj_add_event_cb(dialog, session_error_dialog_cb, LV_EVENT_VALUE_CHANGED, NULL);
     lv_obj_center(dialog);
 }

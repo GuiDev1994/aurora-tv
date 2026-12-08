@@ -103,6 +103,11 @@ msgstr "Desconocido"
 msgid "Connection terminated, errorCode = 0x%x"
 msgstr "Conexión finalizada, código de error = 0x%x"
 
+#: src/app/stream/session.c:274
+#, c-format
+msgid "Reason from the PC: %s"
+msgstr "Motivo indicado por el PC: %s"
+
 #: src/app/stream/connection/session_connnection.c:40
 msgid "Unstable connection."
 msgstr "Conexión inestable."
@@ -323,6 +328,14 @@ msgstr "Error del host"
 #: src/app/ui/launcher/apps.controller.c:496
 msgid "Offline"
 msgstr "Desconectado"
+
+#: src/app/ui/launcher/apps.controller.c:435
+msgid "Waking computer"
+msgstr "Encendiendo el ordenador"
+
+#: src/app/ui/launcher/apps.controller.c:436
+msgid "Waiting for the computer to finish starting up. This can take a minute."
+msgstr "Esperando a que el ordenador termine de arrancar. Puede tardar un minuto."
 
 #: src/app/ui/launcher/apps.controller.c:497
 msgid ""
@@ -568,6 +581,80 @@ msgstr ""
 "\n"
 "Esta conexión soporta esa tasa de bits."
 
+#: src/app/ui/launcher/server.context_menu.c:143
+msgid "Restart PC"
+msgstr "Reiniciar PC"
+
+#: src/app/ui/launcher/server.context_menu.c:147
+msgid "Shut down PC"
+msgstr "Apagar PC"
+
+#: src/app/ui/launcher/server.context_menu.c:314
+msgid "Checking the PC..."
+msgstr "Comprobando el PC..."
+
+#: src/app/ui/launcher/server.context_menu.c:334
+msgid "Update Rubylight on this PC to restart or shut it down from Aurora."
+msgstr ""
+"Actualice Rubylight en este PC para reiniciarlo o apagarlo desde Aurora."
+
+#: src/app/ui/launcher/server.context_menu.c:340
+msgid "The PC did not answer."
+msgstr "El PC no respondió."
+
+#: src/app/ui/launcher/server.context_menu.c:356
+msgid "Restart"
+msgstr "Reiniciar"
+
+#: src/app/ui/launcher/server.context_menu.c:357
+msgid "Shut down"
+msgstr "Apagar"
+
+#: src/app/ui/launcher/server.context_menu.c:361
+msgid ""
+"Restart the PC now? A program with unsaved work on it can stop the restart."
+msgstr ""
+"¿Reiniciar el PC ahora? Un programa con trabajo sin guardar puede detener el "
+"reinicio."
+
+#: src/app/ui/launcher/server.context_menu.c:363
+msgid ""
+"Shut down the PC now? A program with unsaved work on it can stop the "
+"shutdown."
+msgstr ""
+"¿Apagar el PC ahora? Un programa con trabajo sin guardar puede detener el "
+"apagado."
+
+#: src/app/ui/launcher/server.context_menu.c:365
+msgid ""
+"Shut down the PC now? A program with unsaved work on it can stop the "
+"shutdown.\n"
+"\n"
+"The PC has no wired network ready to wake it, so Aurora may not be able to "
+"turn it on again."
+msgstr ""
+"¿Apagar el PC ahora? Un programa con trabajo sin guardar puede detener el "
+"apagado.\n"
+"\n"
+"El PC no tiene una red por cable lista para encenderlo, así que es posible "
+"que Aurora no pueda volver a encenderlo."
+
+#: src/app/ui/launcher/server.context_menu.c:382
+msgid "Restarting the PC..."
+msgstr "Reiniciando el PC..."
+
+#: src/app/ui/launcher/server.context_menu.c:383
+msgid "Shutting down the PC..."
+msgstr "Apagando el PC..."
+
+#: src/app/ui/launcher/server.context_menu.c:400
+msgid "The PC is restarting."
+msgstr "El PC se está reiniciando."
+
+#: src/app/ui/launcher/server.context_menu.c:401
+msgid "The PC is shutting down."
+msgstr "El PC se está apagando."
+
 #: src/app/ui/launcher/server.popup.c:362
 msgid "Close"
 msgstr "Cerrar"
@@ -584,6 +671,10 @@ msgid "Assertion failure"
 msgstr "Fallo de aserción"
 
 #: src/app/ui/root.c:404
+msgid "The PC ended the stream"
+msgstr "El PC terminó la transmisión"
+
+#: src/app/ui/root.c:405
 msgid "Failed to start streaming"
 msgstr "No se pudo iniciar la transmisión"
 
@@ -711,6 +802,13 @@ msgstr "Tasa de bits adaptativa"
 msgid "Profile"
 msgstr "Perfil"
 
+#: src/app/ui/settings/panes/experimental.pane.c:205
+msgid ""
+"Rubylight hosts adapt the bitrate themselves, so it stays off with them."
+msgstr ""
+"Los hosts Rubylight ajustan la tasa de bits por sí mismos, así que con ellos "
+"queda desactivada."
+
 #: src/app/ui/settings/panes/experimental.pane.c:167
 #: src/app/ui/settings/panes/experimental.pane.c:212
 msgid "Reset"
@@ -743,6 +841,14 @@ msgstr "Silenciar el PC durante la transmisión"
 #: src/app/ui/settings/panes/host.pane.c:30
 msgid "Quit the game when the stream ends"
 msgstr "Cerrar el juego al terminar la transmisión"
+
+#: src/app/ui/settings/panes/host.pane.c:30
+msgid "Keep trying to connect after Wake-on-LAN"
+msgstr "Seguir intentando conectar tras Wake-on-LAN"
+
+#: src/app/ui/settings/panes/host.pane.c:32
+msgid "After sending the wake packet, keep retrying until the computer answers, for up to two minutes."
+msgstr "Tras enviar el paquete de encendido, seguir reintentando hasta que el ordenador responda, durante un máximo de dos minutos."
 
 #: src/app/ui/settings/panes/host.pane.c:31
 msgid "Resume a running game automatically"

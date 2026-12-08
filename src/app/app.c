@@ -31,6 +31,7 @@
 
 #if TARGET_WEBOS
 #include "platform/webos/steam_ble.h"
+#include "stream/input/session_input.h"
 #endif
 
 PCONFIGURATION app_configuration = NULL;
@@ -88,11 +89,27 @@ int app_init(app_t *app, app_settings_loader *settings_loader, int argc, char *a
 #ifndef SDL_HINT_WEBOS_HIDAPI_IGNORE_BLUETOOTH_DEVICES
 #define SDL_HINT_WEBOS_HIDAPI_IGNORE_BLUETOOTH_DEVICES "SDL_WEBOS_HIDAPI_IGNORE_BLUETOOTH_DEVICES"
 #endif
+#ifndef SDL_HINT_WEBOS_ACCESS_POLICY_KEYS_META
+#define SDL_HINT_WEBOS_ACCESS_POLICY_KEYS_META "SDL_WEBOS_ACCESS_POLICY_KEYS_META"
+#endif
+#ifndef SDL_HINT_WEBOS_ACCESS_POLICY_KEYACTION_LAUNCH_APP
+#define SDL_HINT_WEBOS_ACCESS_POLICY_KEYACTION_LAUNCH_APP "SDL_WEBOS_ACCESS_POLICY_KEYACTION_LAUNCH_APP"
+#endif
     SDL_SetHint(SDL_HINT_WEBOS_ACCESS_POLICY_KEYS_BACK, "true");
     SDL_SetHint(SDL_HINT_WEBOS_ACCESS_POLICY_KEYS_EXIT, "true");
     /* Always capture Home (and Win, same policy class) so the TV does not steal them
      * before SDL. Latched at window creation — restart app after changing related settings. */
     SDL_SetHint(SDL_HINT_WEBOS_ACCESS_POLICY_KEYS_HOME, "true");
+    /* webOS 8 and later gate the keyboard super key behind its own policy; older
+     * releases ignore the property (upstream cf96ecc7). */
+    SDL_SetHint(SDL_HINT_WEBOS_ACCESS_POLICY_KEYS_META, "true");
+    /* On webOS 26 the gamepad View button opens the LG Gaming Portal over the app.
+     * SDL-webOS 3.4.16-webos.6 and later honor this (upstream b4ece85e). */
+    SDL_SetHint(SDL_HINT_WEBOS_ACCESS_POLICY_KEYACTION_LAUNCH_APP, "false");
+    /* webOS's network-input-service exposes the virtual Smart Remote (9998:9998) as a
+     * game controller, which became an extra gamepad on the host. SDL-webOS ignores it
+     * itself only from 2.30.12-webos.8; the SDL3 build Aurora ships does not (upstream 08cb7668). */
+    SDL_SetHint(SDL_HINT_GAMECONTROLLER_IGNORE_DEVICES, "0x9998/0x9998");
     SDL_SetHint(SDL_HINT_WEBOS_ACCESS_POLICY_RIBBON, "false");
     SDL_SetHint(SDL_HINT_WEBOS_CURSOR_SLEEP_TIME, "5000");
     SDL_SetHint(SDL_HINT_WEBOS_CURSOR_FREQUENCY, "60");
@@ -179,11 +196,27 @@ void app_deinit(app_t *app) {
 void app_run_loop(app_t *app) {
     app_process_events(app);
     lv_task_handler();
+#if TARGET_WEBOS
+    if (app->session != NULL && session_has_input(app->session)) {
+        stream_input_update_webos_gui(session_get_input(app->session));
+    }
+#endif
     SDL_Delay(1);
 }
 
 static int app_event_filter(void *userdata, SDL_Event *event) {
     app_t *app = userdata;
+#if TARGET_WEBOS
+    if (app->os_info.version.major == 6 && app->settings.show_logs && app->settings.syskey_capture &&
+        app->session != NULL && session_has_input(app->session) &&
+        (event->type == SDL_KEYDOWN || event->type == SDL_KEYUP) &&
+        (event->key.keysym.scancode == SDL_SCANCODE_LGUI || event->key.keysym.scancode == SDL_SCANCODE_RGUI)) {
+        commons_log_info("Input", "Win SDL %s %s mods=0x%x repeat=%u",
+                         event->key.keysym.scancode == SDL_SCANCODE_LGUI ? "left" : "right",
+                         event->type == SDL_KEYDOWN ? "DOWN" : "UP",
+                         (unsigned) event->key.keysym.mod, (unsigned) event->key.repeat);
+    }
+#endif
     switch (event->type) {
         case SDL_APP_WILLENTERBACKGROUND: {
             // Interrupt streaming because app will go to background
@@ -207,6 +240,7 @@ static int app_event_filter(void *userdata, SDL_Event *event) {
             switch (event->window.event) {
                 case SDL_WINDOWEVENT_FOCUS_GAINED:
                     app->focused = true;
+                    app_input_set_focused(&app->input, true);
                     break;
                 case SDL_WINDOWEVENT_FOCUS_LOST:
                     commons_log_debug("SDL", "Window event SDL_WINDOWEVENT_FOCUS_LOST");
@@ -217,6 +251,7 @@ static int app_event_filter(void *userdata, SDL_Event *event) {
                     }
 #endif
                     app->focused = false;
+                    app_input_set_focused(&app->input, false);
                     break;
                 case SDL_WINDOWEVENT_SIZE_CHANGED:
                     lv_app_display_resize(lv_disp_get_default(), event->window.data1, event->window.data2);

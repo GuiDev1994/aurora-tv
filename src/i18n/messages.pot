@@ -97,6 +97,11 @@ msgstr ""
 msgid "Connection terminated, errorCode = 0x%x"
 msgstr ""
 
+#: src/app/stream/session.c:274
+#, c-format
+msgid "Reason from the PC: %s"
+msgstr ""
+
 #: src/app/stream/connection/session_connnection.c:40
 msgid "Unstable connection."
 msgstr ""
@@ -520,6 +525,70 @@ msgid ""
 "This connection can carry that bitrate."
 msgstr ""
 
+#: src/app/ui/launcher/server.context_menu.c:143
+msgid "Restart PC"
+msgstr ""
+
+#: src/app/ui/launcher/server.context_menu.c:147
+msgid "Shut down PC"
+msgstr ""
+
+#: src/app/ui/launcher/server.context_menu.c:314
+msgid "Checking the PC..."
+msgstr ""
+
+#: src/app/ui/launcher/server.context_menu.c:334
+msgid "Update Rubylight on this PC to restart or shut it down from Aurora."
+msgstr ""
+
+#: src/app/ui/launcher/server.context_menu.c:340
+msgid "The PC did not answer."
+msgstr ""
+
+#: src/app/ui/launcher/server.context_menu.c:356
+msgid "Restart"
+msgstr ""
+
+#: src/app/ui/launcher/server.context_menu.c:357
+msgid "Shut down"
+msgstr ""
+
+#: src/app/ui/launcher/server.context_menu.c:361
+msgid ""
+"Restart the PC now? A program with unsaved work on it can stop the restart."
+msgstr ""
+
+#: src/app/ui/launcher/server.context_menu.c:363
+msgid ""
+"Shut down the PC now? A program with unsaved work on it can stop the "
+"shutdown."
+msgstr ""
+
+#: src/app/ui/launcher/server.context_menu.c:365
+msgid ""
+"Shut down the PC now? A program with unsaved work on it can stop the "
+"shutdown.\n"
+"\n"
+"The PC has no wired network ready to wake it, so Aurora may not be able to "
+"turn it on again."
+msgstr ""
+
+#: src/app/ui/launcher/server.context_menu.c:382
+msgid "Restarting the PC..."
+msgstr ""
+
+#: src/app/ui/launcher/server.context_menu.c:383
+msgid "Shutting down the PC..."
+msgstr ""
+
+#: src/app/ui/launcher/server.context_menu.c:400
+msgid "The PC is restarting."
+msgstr ""
+
+#: src/app/ui/launcher/server.context_menu.c:401
+msgid "The PC is shutting down."
+msgstr ""
+
 #: src/app/ui/launcher/server.popup.c:362
 msgid "Close"
 msgstr ""
@@ -534,6 +603,10 @@ msgid "Assertion failure"
 msgstr ""
 
 #: src/app/ui/root.c:404
+msgid "The PC ended the stream"
+msgstr ""
+
+#: src/app/ui/root.c:405
 msgid "Failed to start streaming"
 msgstr ""
 
@@ -658,6 +731,11 @@ msgstr ""
 
 #: src/app/ui/settings/panes/experimental.pane.c:157
 msgid "Profile"
+msgstr ""
+
+#: src/app/ui/settings/panes/experimental.pane.c:205
+msgid ""
+"Rubylight hosts adapt the bitrate themselves, so it stays off with them."
 msgstr ""
 
 #: src/app/ui/settings/panes/experimental.pane.c:167
