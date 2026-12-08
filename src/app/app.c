@@ -31,6 +31,7 @@
 
 #if TARGET_WEBOS
 #include "platform/webos/steam_ble.h"
+#include "stream/input/session_input.h"
 #endif
 
 PCONFIGURATION app_configuration = NULL;
@@ -195,11 +196,27 @@ void app_deinit(app_t *app) {
 void app_run_loop(app_t *app) {
     app_process_events(app);
     lv_task_handler();
+#if TARGET_WEBOS
+    if (app->session != NULL && session_has_input(app->session)) {
+        stream_input_update_webos_gui(session_get_input(app->session));
+    }
+#endif
     SDL_Delay(1);
 }
 
 static int app_event_filter(void *userdata, SDL_Event *event) {
     app_t *app = userdata;
+#if TARGET_WEBOS
+    if (app->os_info.version.major == 6 && app->settings.show_logs && app->settings.syskey_capture &&
+        app->session != NULL && session_has_input(app->session) &&
+        (event->type == SDL_KEYDOWN || event->type == SDL_KEYUP) &&
+        (event->key.keysym.scancode == SDL_SCANCODE_LGUI || event->key.keysym.scancode == SDL_SCANCODE_RGUI)) {
+        commons_log_info("Input", "Win SDL %s %s mods=0x%x repeat=%u",
+                         event->key.keysym.scancode == SDL_SCANCODE_LGUI ? "left" : "right",
+                         event->type == SDL_KEYDOWN ? "DOWN" : "UP",
+                         (unsigned) event->key.keysym.mod, (unsigned) event->key.repeat);
+    }
+#endif
     switch (event->type) {
         case SDL_APP_WILLENTERBACKGROUND: {
             // Interrupt streaming because app will go to background

@@ -25,6 +25,7 @@
 #include "input/input_gamepad.h"
 
 #if TARGET_WEBOS
+#include "app.h"
 #include "platform/webos/keyboard_evdev.h"
 #include "logging.h"
 
@@ -73,6 +74,9 @@ void session_input_init(stream_input_t *input, session_t *session, app_input_t *
     input->touchpad_count = 0;
 #if TARGET_WEBOS
     input->keyboard_evdev = NULL;
+    input->physical_gui_seen = 0;
+    input->webos_gui_rearm = 0;
+    input->physical_gui_poll_ticks = 0;
 #endif
 #if FEATURE_INPUT_EVMOUSE
     if (!config->view_only && config->hardware_mouse) {
@@ -80,7 +84,10 @@ void session_input_init(stream_input_t *input, session_t *session, app_input_t *
     }
 #endif
 #if TARGET_WEBOS
-    if (!config->view_only) {
+    if (!config->view_only && app_input->app->os_info.version.major == 6 &&
+        app_input->app->settings.syskey_capture) {
+        input->keyboard_evdev = keyboard_evdev_open_gui_monitor();
+    } else if (!config->view_only && app_input->app->os_info.version.major != 6) {
         input->keyboard_evdev = keyboard_evdev_start(session_keyboard_evdev_cb, input);
         if (input->keyboard_evdev != NULL) {
             commons_log_info("Input", "USB keyboard EVIOCGRAB active for stream");

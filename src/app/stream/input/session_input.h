@@ -62,6 +62,9 @@ typedef struct stream_input_t {
 #endif
 #if TARGET_WEBOS
     struct keyboard_evdev_t *keyboard_evdev;
+    unsigned physical_gui_seen;
+    unsigned webos_gui_rearm;
+    Uint32 physical_gui_poll_ticks;
 #endif
 } stream_input_t;
 
@@ -86,6 +89,9 @@ void session_input_screen_keyboard_closed(stream_input_t *input);
 
 /** Release any keys still marked down (host + local state). Call after soft keyboard closes to fix stuck input. */
 void stream_input_flush_pressed_keys(stream_input_t *input);
+#if TARGET_WEBOS
+void stream_input_update_webos_gui(stream_input_t *input);
+#endif
 
 void stream_input_send_gamepad_arrive(stream_input_t *input, app_gamepad_state_t *gamepad);
 
