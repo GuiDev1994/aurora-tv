@@ -560,7 +560,12 @@ static void on_view_created(lv_fragment_t *self, lv_obj_t *view) {
     if (controller->global->settings.syskey_capture) {
 #endif
         SDL_SetWindowGrab(controller->global->ui.window, SDL_TRUE);
-#if SDL_VERSION_ATLEAST(2, 0, 16)
+        /* No keyboard grab on webOS. SDL's Wayland backend turns it into a
+         * zwp_keyboard_shortcuts_inhibitor, and once the compositor honors it the TV no longer
+         * acts on the remote's own keys (Settings, quick settings) for the whole stream. Home,
+         * Back, Exit and the keyboard super key come through the access-policy hints in
+         * app_init, and USB keyboards through the evdev grab in session_input. */
+#if SDL_VERSION_ATLEAST(2, 0, 16) && !TARGET_WEBOS
         SDL_SetWindowKeyboardGrab(controller->global->ui.window, SDL_TRUE);
 #endif
     }
@@ -615,7 +620,7 @@ static void on_delete_obj(lv_fragment_t *self, lv_obj_t *view) {
     }
 #endif
     SDL_SetWindowGrab(controller->global->ui.window, SDL_FALSE);
-#if SDL_VERSION_ATLEAST(2, 0, 16)
+#if SDL_VERSION_ATLEAST(2, 0, 16) && !TARGET_WEBOS
     SDL_SetWindowKeyboardGrab(controller->global->ui.window, SDL_FALSE);
 #endif
 }

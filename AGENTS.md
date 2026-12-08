@@ -94,6 +94,10 @@ Cross-cutting mechanics worth knowing before touching anything:
   Opus on the client (#66); `session_audio_prepare_callbacks()` picks it before
   `LiStartConnection`. v1.2.3–v1.3.3 had it off for every mode: Limelight then queues audio in a
   30-packet LBQ and flushes all 150 ms when it overflows, and #108 reports cuts from exactly v1.2.3.
+- **Stream keyboard grab**: the stream takes `SDL_SetWindowGrab` (mouse) but never
+  `SDL_SetWindowKeyboardGrab` on webOS. SDL's Wayland backend turns it into a
+  `zwp_keyboard_shortcuts_inhibitor`, and on a C5 the remote's Settings keys stopped working
+  for the whole stream. Home/Back/Exit/super come through the access-policy hints in `app_init`.
 - **Game grid** (`launcher/apps.controller.c`): `lv_gridview` cannot change its column count
   in place (`clear_rows()` skips the last row and the focused item), and `appitem_view()`
   sizes tiles only once. So when the "Game grid" setting (`launcher_grid_rows`) changes,
