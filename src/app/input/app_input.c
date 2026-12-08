@@ -1,6 +1,7 @@
 #include "app_input.h"
 #include "logging.h"
 #include "app.h"
+#include "stream/session.h"
 #include "input_gamepad_mapping.h"
 #include "input_gamepad.h"
 
@@ -86,6 +87,10 @@ void app_input_set_focused(app_input_t *input, bool focused) {
      * relative mode would follow the user into the TV's launcher (no pointer, a warp per
      * remote move), so hand them back while unfocused and take them again on return. */
     apply_mouse_grab(input, focused);
+    /* "Use mouse hardware" mice are grabbed through evdev: hand them back to the TV too. */
+    if (input->app->session != NULL) {
+        session_set_mouse_grab(input->app->session, focused);
+    }
 }
 
 bool app_get_mouse_relative() {

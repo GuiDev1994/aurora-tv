@@ -735,6 +735,7 @@ static void hide_overlay_impl(streaming_controller_t *controller) {
     }
     overlay_showing = false;
     app_set_mouse_grab(&controller->global->input, true);
+    session_set_mouse_grab(controller->global->session, true);
     streaming_enter_fullscreen(controller->global->session);
 }
 

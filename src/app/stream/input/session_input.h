@@ -87,6 +87,8 @@ void session_input_screen_keyboard_opened(stream_input_t *input);
 
 void session_input_screen_keyboard_closed(stream_input_t *input);
 
+void session_input_set_mouse_grab(stream_input_t *input, bool grab);
+
 /** Release any keys still marked down (host + local state). Call after soft keyboard closes to fix stuck input. */
 void stream_input_flush_pressed_keys(stream_input_t *input);
 #if TARGET_WEBOS
