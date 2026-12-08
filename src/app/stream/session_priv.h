@@ -31,6 +31,7 @@ struct session_t {
     char *app_name;
     bool interrupted;
     bool quitapp;
+    bool force_relaunch;
 #if FEATURE_EMBEDDED_SHELL
     bool embed;
     embed_process_t *embed_process;
