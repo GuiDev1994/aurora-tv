@@ -1207,3 +1207,75 @@ msgstr "Bloquear LG Gaming Portal durante la transmisión"
 
 msgid "Stops the gamepad View button from opening the Gaming Portal (webOS 26). The remote's Settings and \"...\" buttons also stop working during the stream."
 msgstr "Impide que el botón View del mando abra el Gaming Portal (webOS 26). Los botones de ajustes y «...» del mando a distancia también dejan de funcionar durante la transmisión."
+
+msgid "Now playing"
+msgstr "Jugando ahora"
+
+msgid "Keyboard"
+msgstr "Teclado"
+
+msgid "Shortcuts"
+msgstr "Atajos"
+
+msgid "Stats"
+msgstr "Estadísticas"
+
+msgid "Select"
+msgstr "Seleccionar"
+
+msgid "Return to game"
+msgstr "Volver al juego"
+
+msgid "Send"
+msgstr "Enviar"
+
+msgid "Delete"
+msgstr "Eliminar"
+
+msgid "Back"
+msgstr "Atrás"
+
+msgid "Add shortcut"
+msgstr "Añadir atajo"
+
+msgid "Pick up to 4 keys"
+msgstr "Elija hasta 4 teclas"
+
+msgid "New shortcut"
+msgstr "Nuevo atajo"
+
+msgid "Play"
+msgstr "Jugar"
+
+msgid "Options"
+msgstr "Opciones"
+
+msgid "Menu"
+msgstr "Menú"
+
+msgid "Task Manager"
+msgstr "Administrador de tareas"
+
+msgid "Switch window"
+msgstr "Cambiar de ventana"
+
+msgid "Close window"
+msgstr "Cerrar ventana"
+
+msgid "Start menu"
+msgstr "Menú Inicio"
+
+msgid "Show desktop"
+msgstr "Mostrar escritorio"
+
+msgid "Game Bar"
+msgstr "Barra de juego"
+
+msgid "Record that"
+msgstr "Grabar lo último"
+
+msgid "Screenshot"
+msgstr "Captura de pantalla"
+
+msgid "Delete the shortcut \"%s\"?"
+msgstr "¿Eliminar el atajo «%s»?"

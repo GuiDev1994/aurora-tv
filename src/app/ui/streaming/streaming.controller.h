@@ -19,6 +19,14 @@ typedef struct {
     lv_obj_t *actions;
     lv_obj_t *kbd_btn, *vmouse_btn;
     lv_obj_t *suspend_btn, *quit_btn;
+    /* Stream menu dock (right edge, over the full-size video) */
+    lv_obj_t *dock;
+    lv_obj_t *page_main, *page_shortcuts;
+    lv_obj_t *shortcuts_btn, *stats_btn, *settings_btn;
+    lv_obj_t *shortcuts_list;
+    lv_group_t *shortcuts_group;
+    lv_fragment_t *settings_fragment;
+    char app_name[64];
     lv_obj_t *stats;
     struct {
         lv_obj_t *header;
@@ -78,3 +86,19 @@ bool streaming_refresh_stats();
 void streaming_toggle_stats_pin(void);
 
 void streaming_notice_show(const char *message);
+/** Width of the stream menu dock on the right edge, in pixels. */
+lv_coord_t streaming_dock_width(void);
+
+/** Sizes the stats panel for where it sits: the compact bar stops at the dock while the menu is
+ *  open, and runs the full width when pinned over the game. */
+void streaming_stats_fit(streaming_controller_t *controller);
+
+/** Shortcut editor (D-pad key picker) closed; saved is true when a new shortcut was stored. */
+typedef void (*shortcut_editor_done_cb)(void *userdata, bool saved);
+
+/** Opens the editor that builds a custom shortcut from up to SHORTCUT_MAX_KEYS keys and stores it
+ *  in app_configuration->custom_shortcuts (aurora.ini [shortcuts]). */
+void shortcut_editor_open(shortcut_editor_done_cb done, void *userdata);
+
+/** One row of the shortcuts page; chord is the key text under the name (NULL for none). */
+lv_obj_t *streaming_shortcut_item(lv_obj_t *list, const char *name, const char *chord, bool custom);

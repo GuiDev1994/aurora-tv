@@ -400,6 +400,15 @@ static bool read_event(const SDL_Event *event, lv_drv_sdl_key_t *state) {
             state->key = LV_KEY_BACKSPACE;
             break;
         default:
+            /* LB / RB: menu shortcuts (stream menu, Settings sections). Same keys as UI_KEY_LB /
+             * UI_KEY_RB in ui/common/button_hint.h. */
+            if ((event->type == SDL_CONTROLLERBUTTONDOWN || event->type == SDL_CONTROLLERBUTTONUP)
+                && (event->cbutton.button == SDL_CONTROLLER_BUTTON_LEFTSHOULDER
+                    || event->cbutton.button == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER)) {
+                state->key = event->cbutton.button == SDL_CONTROLLER_BUTTON_LEFTSHOULDER ? LV_KEY_HOME : LV_KEY_END;
+                pressed = event->type == SDL_CONTROLLERBUTTONDOWN;
+                goto handled;
+            }
             switch (event->type) {
                 case SDL_KEYDOWN:
                 case SDL_KEYUP: {

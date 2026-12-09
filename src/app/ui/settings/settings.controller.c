@@ -20,6 +20,7 @@
 
 #include "../launcher/launcher.controller.h"
 #include "panes/pref_obj.h"
+#include "ui/common/button_hint.h"
 #include "lvgl/input/lv_drv_sdl_key.h"
 
 #if TARGET_WEBOS
@@ -174,6 +175,9 @@ static void settings_controller_ctor(lv_fragment_t *self, void *args) {
     settings_open_args_t *open = (settings_open_args_t *) args;
     fragment->app = open->app;
     fragment->launcher_host = open->launcher;
+    fragment->embedded = open->launcher != NULL || open->overlay;
+    fragment->closed_cb = open->closed_cb;
+    fragment->closed_userdata = open->closed_userdata;
     fragment->pane_mbox = NULL;
     fragment->pane_fragment = NULL;
     fragment->pane_popup_group = NULL;
@@ -202,7 +206,7 @@ static void settings_controller_ctor(lv_fragment_t *self, void *args) {
 static void on_view_created(lv_fragment_t *self, lv_obj_t *view) {
     LV_UNUSED(view);
     settings_controller_t *controller = (settings_controller_t *) self;
-    if (controller->launcher_host) {
+    if (controller->embedded) {
         on_launcher_embedded_view_created(controller);
         return;
     }
@@ -289,14 +293,19 @@ static void on_destroy_view(lv_fragment_t *self, lv_obj_t *view) {
     /* Rebuilds the home grid once, and only if Game grid (or a reset) changed its layout. */
     bus_pushevent(USER_LAUNCHER_GRID_CHANGED, NULL, NULL);
 
-    if (controller->launcher_host) {
+    if (controller->embedded) {
         settings_close_pane_popup(controller);
         app_input_remove_modal_group(&controller->app->ui.input, controller->detail_group);
-        launcher_restore_nav_focus(controller->launcher_host);
+        if (controller->launcher_host) {
+            launcher_restore_nav_focus(controller->launcher_host);
+        }
         if (controller->detail_group) {
             lv_group_del(controller->detail_group);
         }
         lv_group_del(controller->nav_group);
+        if (controller->closed_cb != NULL) {
+            controller->closed_cb(controller->closed_userdata);
+        }
         return;
     }
     app_input_set_group(&controller->app->ui.input, NULL);
@@ -319,7 +328,7 @@ static bool on_event(lv_fragment_t *self, int code, void *userdata) {
     switch (code) {
         case USER_SIZE_CHANGED: {
             lv_obj_set_size(self->obj, ui->width, ui->height);
-            if (controller->launcher_host) {
+            if (controller->embedded) {
                 break;
             }
             bool mini = UI_IS_MINI(ui->width);
@@ -335,7 +344,7 @@ static bool on_event(lv_fragment_t *self, int code, void *userdata) {
 
 static void on_entry_focus(lv_event_t *event) {
     settings_controller_t *controller = event->user_data;
-    if (controller->launcher_host) {
+    if (controller->embedded) {
         return;
     }
     if (controller->base.managed->destroying_obj) { return; }
@@ -358,7 +367,7 @@ static void on_entry_focus(lv_event_t *event) {
 }
 
 static void show_pane(settings_controller_t *controller, const lv_fragment_class_t *cls) {
-    if (controller->launcher_host) {
+    if (controller->embedded) {
         settings_show_pane_popup(controller, cls);
         return;
     }
@@ -745,7 +754,7 @@ static void on_detail_key(lv_event_t *e) {
                 lv_event_stop_bubbling(e);
                 break;
             }
-            if (controller->launcher_host) {
+            if (controller->embedded) {
                 (void) settings_try_close(controller);
             } else {
                 detail_defocus(controller, e);
@@ -836,7 +845,7 @@ static void on_back_request(lv_event_t *e) {
     if (settings_close_dropdown_on_back(controller, target)) {
         return;
     }
-    if (controller->launcher_host) {
+    if (controller->embedded) {
         if (controller->pane_mbox != NULL) {
             settings_request_close_pane_popup(controller);
             return;
@@ -959,7 +968,7 @@ static bool detail_item_needs_lrkey(lv_obj_t *obj) {
 
 static void detail_defocus(settings_controller_t *controller, lv_event_t *e) {
     (void) e;
-    if (controller->launcher_host && controller->close_btn != NULL) {
+    if (controller->embedded && controller->close_btn != NULL) {
         lv_group_focus_obj(controller->close_btn);
         lv_obj_add_state(controller->close_btn, LV_STATE_FOCUS_KEY);
         return;
@@ -1348,7 +1357,7 @@ static void embed_pane_mbox_delete_cb(lv_event_t *e) {
     }
     settings_pane_fragment_destroy(c);
     c->pane_mbox = NULL;
-    if (c->launcher_host && c->detail_group != NULL) {
+    if (c->embedded && c->detail_group != NULL) {
         app_input_set_group(&c->app->ui.input, c->detail_group);
         lv_sdl_key_input_release_key(c->app->ui.input.key.indev);
         lv_obj_t *focused = lv_group_get_focused(c->detail_group);
@@ -1799,7 +1808,8 @@ lv_obj_t *settings_launcher_embedded_create(lv_fragment_t *self, lv_obj_t *paren
     lv_obj_remove_style_all(backdrop);
     lv_obj_set_size(backdrop, LV_PCT(100), LV_PCT(100));
     lv_obj_set_style_bg_color(backdrop, lv_color_black(), 0);
-    lv_obj_set_style_bg_opa(backdrop, LV_OPA_60, 0);
+    /* Over the running game keep more of it visible; the launcher behind is only decoration. */
+    lv_obj_set_style_bg_opa(backdrop, c->launcher_host ? LV_OPA_60 : LV_OPA_40, 0);
     lv_obj_add_flag(backdrop, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(backdrop, embed_backdrop_cb, LV_EVENT_CLICKED, c);
     lv_obj_add_event_cb(backdrop, embed_cancel_cb, LV_EVENT_CANCEL, c);
@@ -1888,6 +1898,20 @@ lv_obj_t *settings_launcher_embedded_create(lv_fragment_t *self, lv_obj_t *paren
     lv_obj_set_style_bg_color(scroll, ml_color_hex(ML_COLOR_TEXT_MUTED), LV_PART_SCROLLBAR);
     lv_obj_set_style_bg_opa(scroll, LV_OPA_50, LV_PART_SCROLLBAR);
     lv_obj_set_style_pad_right(scroll, LV_DPX(4), LV_PART_SCROLLBAR);
+
+    lv_obj_t *footer = lv_obj_create(panel);
+    lv_obj_remove_style_all(footer);
+    lv_obj_set_size(footer, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_hor(footer, LV_DPX(24), 0);
+    lv_obj_set_style_pad_ver(footer, LV_DPX(10), 0);
+    lv_obj_set_style_border_side(footer, LV_BORDER_SIDE_TOP, 0);
+    lv_obj_set_style_border_width(footer, LV_DPX(1), 0);
+    lv_obj_set_style_border_color(footer, ml_color_hex(ML_COLOR_BORDER), 0);
+    lv_obj_clear_flag(footer, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_t *hints = button_hint_bar_create(footer);
+    button_hint_bar_add(hints, UI_BUTTON_A, locstr("Select"));
+    button_hint_bar_add(hints, UI_BUTTON_B, c->launcher_host ? locstr("Close") : locstr("Return to game"));
+    lv_obj_align(hints, LV_ALIGN_RIGHT_MID, 0, 0);
 
     return backdrop;
 }

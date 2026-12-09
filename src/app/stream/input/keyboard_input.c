@@ -105,3 +105,43 @@ void keyboard_input_send_combo(stream_input_t *input, const keyboard_combo_step_
     }
     keyboard_input_force_release_all_modifiers(input, syskey_capture);
 }
+
+static char shortcut_modifier_flag(short vk) {
+    switch (vk) {
+        case VK_LSHIFT:
+        case VK_RSHIFT:
+            return MODIFIER_SHIFT;
+        case VK_LCONTROL:
+        case VK_RCONTROL:
+            return MODIFIER_CTRL;
+        case VK_LMENU:
+        case VK_RMENU:
+            return MODIFIER_ALT;
+        case VK_LWIN:
+        case VK_RWIN:
+            return MODIFIER_META;
+        default:
+            return 0;
+    }
+}
+
+void keyboard_input_send_shortcut(stream_input_t *input, const short *keys, int count) {
+    if (!keyboard_input_available(input) || keys == NULL || count <= 0) {
+        return;
+    }
+    /* Modifiers go down first and come up last, each key carrying the modifiers held at
+     * that moment, as a real keyboard would send them. */
+    char held = 0;
+    for (int i = 0; i < count; i++) {
+        char flag = shortcut_modifier_flag(keys[i]);
+        stream_input_send_key_event(input, keys[i], true, held);
+        held |= flag;
+    }
+    for (int i = count - 1; i >= 0; i--) {
+        char flag = shortcut_modifier_flag(keys[i]);
+        held &= (char) ~flag;
+        stream_input_send_key_event(input, keys[i], false, held);
+    }
+    /* Win was pressed on purpose here, so release it even without system key capture. */
+    keyboard_input_force_release_all_modifiers(input, true);
+}

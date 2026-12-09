@@ -35,6 +35,8 @@ typedef struct {
     const char *apploader_error;
 
     lv_obj_t *applist, *appload, *apperror;
+    /** Gamepad hints under the game grid (A play, Y options, B top bar). */
+    lv_obj_t *hints;
     lv_obj_t *errortitle, *errorhint, *errordetail;
     lv_obj_t *actions;
 

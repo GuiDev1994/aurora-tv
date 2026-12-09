@@ -21,6 +21,7 @@
 #include "util/i18n.h"
 #include "pair.dialog.h"
 #include "ui/common/progress_dialog.h"
+#include "ui/common/button_hint.h"
 
 #include "lvgl/theme/lv_theme_moonlight_colors.h"
 
@@ -223,6 +224,8 @@ static lv_obj_t *apps_view(lv_fragment_t *self, lv_obj_t *container) {
     lv_obj_set_scrollbar_mode(applist, LV_SCROLLBAR_MODE_OFF);
     lv_obj_set_style_pad_hor(applist, lv_dpx(24), 0);
     lv_obj_set_style_pad_ver(applist, lv_dpx(16), 0);
+    /* Room for the button hint bar under the last row. */
+    lv_obj_set_style_pad_bottom(applist, lv_dpx(44), 0);
     lv_obj_set_style_pad_gap(applist, lv_dpx(12), 0);
     lv_obj_set_style_radius(applist, 0, 0);
     lv_obj_set_style_border_side(applist, LV_BORDER_SIDE_NONE, 0);
@@ -234,6 +237,13 @@ static lv_obj_t *apps_view(lv_fragment_t *self, lv_obj_t *container) {
     lv_obj_update_layout(applist);
 
     lv_gridview_set_adapter(applist, &apps_adapter);
+
+    lv_obj_t *hints = controller->hints = button_hint_bar_create(view);
+    button_hint_bar_add(hints, UI_BUTTON_A, locstr("Play"));
+    button_hint_bar_add(hints, UI_BUTTON_Y, locstr("Options"));
+    button_hint_bar_add(hints, UI_BUTTON_B, locstr("Menu"));
+    lv_obj_align(hints, LV_ALIGN_BOTTOM_RIGHT, -lv_dpx(24), -lv_dpx(12));
+    lv_obj_add_flag(hints, LV_OBJ_FLAG_HIDDEN);
     lv_obj_t *appload = controller->appload = lv_spinner_create(view, 1000, 60);
     launcher_fragment_t *parent_controller = (launcher_fragment_t *) lv_fragment_get_parent(&controller->base);
     lv_group_add_obj(parent_controller->detail_group, appload);
@@ -601,6 +611,7 @@ static void update_view_state(apps_fragment_t *controller) {
 
 static void show_progress(apps_fragment_t *fragment) {
     lv_obj_add_flag(fragment->applist, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(fragment->hints, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(fragment->apperror, LV_OBJ_FLAG_HIDDEN);
     lv_obj_clear_flag(fragment->appload, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(fragment->actions, LV_OBJ_FLAG_HIDDEN);
@@ -612,6 +623,7 @@ static void show_progress(apps_fragment_t *fragment) {
 
 static void show_ok(apps_fragment_t *fragment) {
     lv_obj_clear_flag(fragment->applist, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_clear_flag(fragment->hints, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(fragment->apperror, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(fragment->appload, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(fragment->actions, LV_OBJ_FLAG_HIDDEN);
@@ -639,6 +651,7 @@ static void show_ok(apps_fragment_t *fragment) {
 
 static void show_error(apps_fragment_t *fragment, const char *title, const char *hint, const char *detail) {
     lv_obj_add_flag(fragment->appload, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(fragment->hints, LV_OBJ_FLAG_HIDDEN);
     lv_obj_clear_flag(fragment->apperror, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(fragment->applist, LV_OBJ_FLAG_HIDDEN);
     lv_obj_clear_flag(fragment->actions, LV_OBJ_FLAG_HIDDEN);
@@ -1126,10 +1139,23 @@ void apps_focus_rail(apps_fragment_t *controller) {
 }
 
 static void applist_key_up_to_topbar(lv_event_t *event) {
-    if (lv_event_get_code(event) != LV_EVENT_KEY || lv_event_get_key(event) != LV_KEY_UP) {
+    if (lv_event_get_code(event) != LV_EVENT_KEY) {
         return;
     }
     apps_fragment_t *controller = lv_event_get_user_data(event);
+    if (lv_event_get_key(event) == UI_KEY_Y) {
+        /* Y: the focused game's options, same menu as a long press. */
+        int focused = lv_gridview_get_focused_index(controller->applist);
+        lv_obj_t *item = focused >= 0 ? lv_gridview_get_item_view(controller->applist, focused) : NULL;
+        if (item != NULL && lv_obj_get_user_data(item) != NULL) {
+            open_context_menu(controller, (appitem_viewholder_t *) lv_obj_get_user_data(item));
+        }
+        lv_event_stop_processing(event);
+        return;
+    }
+    if (lv_event_get_key(event) != LV_KEY_UP) {
+        return;
+    }
     int idx = lv_gridview_get_focused_index(controller->applist);
     if (idx < 0 || idx >= controller->col_count) {
         return;
