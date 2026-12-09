@@ -47,22 +47,26 @@ static void editor_key_toggled(lv_event_t *e) {
     }
     short vk = editor->keys[id].vk;
     shortcut_t *s = &editor->shortcut;
+    /* Reconcile with what the matrix shows rather than flipping blindly, so the list can never
+     * drift from the highlighted keys. */
     bool checked = lv_btnmatrix_has_btn_ctrl(matrix, id, LV_BTNMATRIX_CTRL_CHECKED);
-    if (checked) {
+    int found = -1;
+    for (int i = 0; i < s->key_count; i++) {
+        if (s->keys[i] == vk) {
+            found = i;
+            break;
+        }
+    }
+    if (checked && found < 0) {
         if (s->key_count >= SHORTCUT_MAX_KEYS) {
             /* Full: undo the toggle instead of silently dropping a key. */
             lv_btnmatrix_clear_btn_ctrl(matrix, id, LV_BTNMATRIX_CTRL_CHECKED);
             return;
         }
         s->keys[s->key_count++] = vk;
-    } else {
-        for (int i = 0; i < s->key_count; i++) {
-            if (s->keys[i] == vk) {
-                memmove(&s->keys[i], &s->keys[i + 1], sizeof(short) * (size_t) (s->key_count - i - 1));
-                s->key_count--;
-                break;
-            }
-        }
+    } else if (!checked && found >= 0) {
+        memmove(&s->keys[found], &s->keys[found + 1], sizeof(short) * (size_t) (s->key_count - found - 1));
+        s->key_count--;
     }
     editor_update_preview(editor);
 }
@@ -149,7 +153,11 @@ void shortcut_editor_open(shortcut_editor_done_cb done, void *userdata) {
 
     lv_obj_t *matrix = lv_btnmatrix_create(content);
     lv_btnmatrix_set_map(matrix, editor->map);
-    lv_btnmatrix_set_btn_ctrl_all(matrix, LV_BTNMATRIX_CTRL_CHECKABLE);
+    /* CLICK_TRIG: without it this LVGL sends VALUE_CHANGED on press, before the release that
+     * toggles CHECKED, so the picker read the old state and Save found no keys. NO_REPEAT keeps a
+     * held button from sending more VALUE_CHANGED events without a toggle. */
+    lv_btnmatrix_set_btn_ctrl_all(matrix, LV_BTNMATRIX_CTRL_CHECKABLE | LV_BTNMATRIX_CTRL_CLICK_TRIG
+                                          | LV_BTNMATRIX_CTRL_NO_REPEAT);
     lv_obj_set_size(matrix, LV_PCT(100), LV_DPX(42) * (lv_coord_t) rows);
     lv_obj_set_style_text_font(matrix, lv_theme_get_font_small(matrix), LV_PART_ITEMS);
     lv_obj_set_style_pad_all(matrix, LV_DPX(4), 0);
