@@ -1279,3 +1279,6 @@ msgstr "Captura de pantalla"
 
 msgid "Delete the shortcut \"%s\"?"
 msgstr "¿Eliminar el atajo «%s»?"
+
+msgid "Game options"
+msgstr "Opciones del juego"

@@ -1030,3 +1030,6 @@ msgstr "Captura de tela"
 
 msgid "Delete the shortcut \"%s\"?"
 msgstr "Excluir o atalho \"%s\"?"
+
+msgid "Game options"
+msgstr "Opções do jogo"

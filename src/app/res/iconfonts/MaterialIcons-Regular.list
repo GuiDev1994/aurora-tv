@@ -29,3 +29,8 @@ logout
 power_settings_new
 add
 delete
+star
+star_border
+visibility
+visibility_off
+stop
