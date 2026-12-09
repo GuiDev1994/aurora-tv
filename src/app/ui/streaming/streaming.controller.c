@@ -7,6 +7,13 @@
 #include "stream/video/session_video.h"
 #include "ui/root.h"
 #include "ui/common/progress_dialog.h"
+#include "ui/common/button_hint.h"
+#include "ui/settings/settings.controller.h"
+#include "stream/input/keyboard_input.h"
+#include "util/shortcuts.h"
+#include "lvgl/theme/lv_theme_moonlight.h"
+#include "lvgl/font/material_icons_regular_symbols.h"
+#include "app_settings.h"
 #include "lvgl/lv_ext_utils.h"
 #include "lvgl/util/lv_app_utils.h"
 
@@ -31,6 +38,8 @@ static void toggle_vmouse(lv_event_t *event);
 static void stream_fragment_del_timer_cb(lv_timer_t *timer);
 
 static void hide_overlay(lv_event_t *event);
+
+static void overlay_clicked(lv_event_t *event);
 static void hide_overlay_impl(streaming_controller_t *controller);
 
 static void on_cancel_key(lv_event_t *event);
@@ -67,7 +76,25 @@ static void stats_bind(streaming_controller_t *controller);
 
 static bool stats_btn_focused(streaming_controller_t *controller);
 
-static void overlay_place_video(streaming_controller_t *controller);
+static void overlay_release_mouse(streaming_controller_t *controller);
+
+static void open_shortcuts(lv_event_t *event);
+
+static void stats_card_clicked(lv_event_t *event);
+
+static void open_settings(lv_event_t *event);
+
+static void settings_closed_cb(void *userdata);
+
+static void shortcuts_page_show(streaming_controller_t *controller);
+
+static void shortcuts_page_close(streaming_controller_t *controller);
+
+static bool shortcuts_page_shown(streaming_controller_t *controller);
+
+static void shortcuts_rebuild(streaming_controller_t *controller, int focus_index);
+
+static void dock_navigate(streaming_controller_t *controller, uint32_t key);
 
 static void streaming_set_stats_pinned(streaming_controller_t *controller, bool pinned);
 
@@ -410,6 +437,8 @@ static void constructor(lv_fragment_t *self, void *args) {
 
     const streaming_scene_arg_t *arg = (streaming_scene_arg_t *) args;
     controller->global = arg->global;
+    controller->settings_fragment = NULL;
+    snprintf(controller->app_name, sizeof(controller->app_name), "%s", arg->app.name ? arg->app.name : "");
     if (app_session_begin(arg->global, &arg->uuid, &arg->app) != 0) {
         commons_log_error("Streaming", "Failed to start session");
         lv_async_call((lv_async_cb_t) lv_fragment_del, controller);
@@ -529,13 +558,18 @@ static void on_view_created(lv_fragment_t *self, lv_obj_t *view) {
     lv_obj_add_event_cb(controller->suspend_btn, suspend_streaming, LV_EVENT_CLICKED, self);
     lv_obj_add_event_cb(controller->kbd_btn, open_keyboard, LV_EVENT_CLICKED, self);
     lv_obj_add_event_cb(controller->vmouse_btn, toggle_vmouse, LV_EVENT_CLICKED, self);
-    lv_obj_add_event_cb(controller->base.obj, hide_overlay, LV_EVENT_CLICKED, self);
+    lv_obj_add_event_cb(controller->shortcuts_btn, open_shortcuts, LV_EVENT_CLICKED, self);
+    lv_obj_add_event_cb(controller->stats_btn, stats_card_clicked, LV_EVENT_CLICKED, self);
+    lv_obj_add_event_cb(controller->settings_btn, open_settings, LV_EVENT_CLICKED, self);
+    controller->shortcuts_group = lv_group_create();
+    lv_group_set_wrap(controller->shortcuts_group, false);
+    lv_obj_add_event_cb(controller->base.obj, overlay_clicked, LV_EVENT_CLICKED, self);
     lv_obj_add_event_cb(controller->overlay, overlay_key_cb, LV_EVENT_KEY, controller);
     lv_obj_add_event_cb(controller->base.obj, on_cancel_key, LV_EVENT_CANCEL, controller);
 
     lv_obj_t *notice = lv_obj_create(lv_layer_sys());
     lv_obj_set_size(notice, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-    lv_obj_align(notice, LV_ALIGN_TOP_RIGHT, -LV_DPX(20), LV_DPX(20));
+    lv_obj_align(notice, LV_ALIGN_TOP_MID, 0, LV_DPX(20));
     lv_obj_set_style_radius(notice, LV_DPX(5), 0);
     lv_obj_set_style_pad_hor(notice, LV_DPX(5), 0);
     lv_obj_set_style_pad_ver(notice, LV_DPX(3), 0);
@@ -611,6 +645,12 @@ static void on_delete_obj(lv_fragment_t *self, lv_obj_t *view) {
     LV_UNUSED(view);
     streaming_controller_t *controller = (streaming_controller_t *) self;
     lv_async_call_cancel(stats_toggle_compact, controller);
+    if (controller->settings_fragment != NULL) {
+        /* Clear it first: settings_closed_cb sees NULL and leaves the dying stream UI alone. */
+        lv_fragment_t *settings = controller->settings_fragment;
+        controller->settings_fragment = NULL;
+        lv_fragment_del(settings);
+    }
     if (controller->notice) {
         lv_obj_del(controller->notice);
     }
@@ -619,6 +659,8 @@ static void on_delete_obj(lv_fragment_t *self, lv_obj_t *view) {
     }
     app_input_set_group(&controller->global->ui.input, NULL);
     lv_group_del(controller->group);
+    lv_group_del(controller->shortcuts_group);
+    controller->shortcuts_group = NULL;
 
 #if TARGET_WEBOS
     /* Hand the remote's Settings and "..." buttons back to the TV. */
@@ -703,8 +745,19 @@ bool show_overlay(streaming_controller_t *controller) {
     }
     overlay_showing = true;
     lv_obj_clear_flag(controller->base.obj, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_clear_flag(controller->page_main, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(controller->page_shortcuts, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_clear_flag(controller->dock, LV_OBJ_FLAG_HIDDEN);
+    app_input_set_group(&controller->global->ui.input, controller->group);
+    if (overlay_pinned) {
+        lv_obj_add_state(controller->stats_btn, LV_STATE_CHECKED);
+    } else {
+        lv_obj_clear_state(controller->stats_btn, LV_STATE_CHECKED);
+    }
 
-    overlay_place_video(controller);
+    /* The game keeps its full size under the dock; only the mouse is handed to the menu. */
+    overlay_release_mouse(controller);
+    streaming_stats_fit(controller);
     streaming_refresh_stats();
 
     app_stop_text_input(&controller->global->ui.input);
@@ -714,18 +767,20 @@ bool show_overlay(streaming_controller_t *controller) {
     return true;
 }
 
-static void overlay_place_video(streaming_controller_t *controller) {
-    lv_obj_update_layout(controller->video);
-    lv_area_t coords = controller->video->coords;
-    streaming_enter_overlay(controller->global->session, coords.x1, coords.y1, lv_area_get_width(&coords),
-                            lv_area_get_height(&coords));
+static void overlay_release_mouse(streaming_controller_t *controller) {
+    app_set_mouse_grab(&controller->global->input, false);
+    if (controller->global->session != NULL) {
+        session_set_mouse_grab(controller->global->session, false);
+    }
 }
 
-/* B/Back: close keyboard if shown, else hide overlay */
+/* B/Back: close keyboard if shown, leave the shortcuts page, else return to the game */
 static void on_cancel_key(lv_event_t *event) {
     streaming_controller_t *controller = lv_event_get_user_data(event);
     if (streaming_soft_keyboard_shown()) {
         soft_keyboard_close_cb(controller);
+    } else if (shortcuts_page_shown(controller)) {
+        shortcuts_page_close(controller);
     } else {
         hide_overlay(event);
     }
@@ -734,9 +789,14 @@ static void on_cancel_key(lv_event_t *event) {
 static void hide_overlay_impl(streaming_controller_t *controller) {
     app_input_set_button_points(&controller->global->ui.input, NULL);
     lv_obj_add_flag(controller->base.obj, LV_OBJ_FLAG_HIDDEN);
+    if (shortcuts_page_shown(controller)) {
+        lv_obj_add_flag(controller->page_shortcuts, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_clear_flag(controller->page_main, LV_OBJ_FLAG_HIDDEN);
+        app_input_set_group(&controller->global->ui.input, controller->group);
+    }
     /* A pinned panel stays up while playing; don't leave the focus outline on it. */
     if (stats_btn_focused(controller)) {
-        lv_group_focus_obj(controller->quit_btn);
+        lv_group_focus_obj(controller->kbd_btn);
     }
     if (!overlay_showing) {
         return;
@@ -744,37 +804,351 @@ static void hide_overlay_impl(streaming_controller_t *controller) {
     overlay_showing = false;
     app_set_mouse_grab(&controller->global->input, true);
     session_set_mouse_grab(controller->global->session, true);
-    streaming_enter_fullscreen(controller->global->session);
 }
 
 static void hide_overlay(lv_event_t *event) {
     hide_overlay_impl((streaming_controller_t *) lv_event_get_user_data(event));
 }
 
+/* A click on the game around the dock returns to it; clicks inside the dock bubble up here too. */
+static void overlay_clicked(lv_event_t *event) {
+    if (lv_event_get_target(event) != lv_event_get_current_target(event)) {
+        return;
+    }
+    hide_overlay(event);
+}
+
 static void overlay_key_cb(lv_event_t *e) {
     streaming_controller_t *controller = lv_event_get_user_data(e);
-    lv_group_t *group = controller->group;
-    bool on_stats = stats_btn_focused(controller);
-    switch (lv_event_get_key(e)) {
+    if (shortcuts_page_shown(controller)) {
+        /* The shortcuts rows handle their own keys. */
+        return;
+    }
+    uint32_t key = lv_event_get_key(e);
+    switch (key) {
+        case UI_KEY_Y:
+            lv_event_send(controller->kbd_btn, LV_EVENT_CLICKED, NULL);
+            break;
+        case UI_KEY_X:
+            lv_event_send(controller->vmouse_btn, LV_EVENT_CLICKED, NULL);
+            break;
+        case UI_KEY_LB:
+            lv_event_send(controller->shortcuts_btn, LV_EVENT_CLICKED, NULL);
+            break;
+        case UI_KEY_RB:
+            lv_event_send(controller->stats_btn, LV_EVENT_CLICKED, NULL);
+            break;
         case LV_KEY_LEFT:
-            lv_group_focus_prev(group);
-            break;
         case LV_KEY_RIGHT:
-            lv_group_focus_next(group);
-            break;
         case LV_KEY_UP:
-            if (!on_stats) {
-                lv_group_focus_obj(controller->stats_pin);
-            }
-            break;
         case LV_KEY_DOWN:
-            if (on_stats) {
-                lv_group_focus_obj(controller->quit_btn);
-            }
+            dock_navigate(controller, key);
             break;
         default:
             break;
     }
+}
+
+/* The dock is a small grid: two cards per row, then Settings, then Disconnect / Quit game.
+ * The stats panel's two buttons sit "above" it, as they did over the old action bar. */
+static void dock_navigate(streaming_controller_t *controller, uint32_t key) {
+    lv_obj_t *rows[5][2] = {
+            {controller->stats_compact_btn, controller->stats_pin},
+            {controller->kbd_btn,           controller->vmouse_btn},
+            {controller->shortcuts_btn,     controller->stats_btn},
+            {controller->settings_btn, NULL},
+            {controller->suspend_btn,       controller->quit_btn},
+    };
+    const int row_count = 5;
+    lv_obj_t *focused = lv_group_get_focused(controller->group);
+    int row = 1, col = 0;
+    for (int r = 0; r < row_count; r++) {
+        for (int c = 0; c < 2; c++) {
+            if (rows[r][c] != NULL && rows[r][c] == focused) {
+                row = r;
+                col = c;
+            }
+        }
+    }
+    switch (key) {
+        case LV_KEY_LEFT:
+            col = 0;
+            break;
+        case LV_KEY_RIGHT:
+            if (rows[row][1] != NULL) {
+                col = 1;
+            }
+            break;
+        case LV_KEY_UP:
+            if (row > 0) {
+                row--;
+            }
+            break;
+        case LV_KEY_DOWN:
+            if (row < row_count - 1) {
+                row++;
+            }
+            break;
+        default:
+            return;
+    }
+    /* No stats buttons while the panel is hidden (they would take focus off screen). */
+    if (row == 0 && (controller->stats == NULL || lv_obj_has_flag(controller->stats, LV_OBJ_FLAG_HIDDEN))) {
+        row = 1;
+    }
+    lv_obj_t *target = rows[row][col] != NULL ? rows[row][col] : rows[row][0];
+    if (target != NULL && target != focused) {
+        lv_group_focus_obj(target);
+        lv_obj_add_state(target, LV_STATE_FOCUS_KEY);
+    }
+}
+
+static void open_shortcuts(lv_event_t *event) {
+    shortcuts_page_show(lv_event_get_user_data(event));
+}
+
+static void stats_card_clicked(lv_event_t *event) {
+    streaming_controller_t *controller = lv_event_get_user_data(event);
+    streaming_set_stats_pinned(controller, !overlay_pinned);
+}
+
+/* Settings open as a card over the running game; the stream menu keeps blocking game input
+ * (overlay_showing stays true) until the card closes and the dock comes back. */
+static void open_settings(lv_event_t *event) {
+    streaming_controller_t *controller = lv_event_get_user_data(event);
+    if (controller->settings_fragment != NULL) {
+        return;
+    }
+    settings_open_args_t args = {
+            .app = controller->global,
+            .launcher = NULL,
+            .overlay = true,
+            .closed_cb = settings_closed_cb,
+            .closed_userdata = controller,
+    };
+    lv_obj_add_flag(controller->dock, LV_OBJ_FLAG_HIDDEN);
+    app_input_set_button_points(&controller->global->ui.input, NULL);
+    lv_fragment_t *fragment = lv_fragment_create(&settings_controller_cls, &args);
+    controller->settings_fragment = fragment;
+    lv_fragment_create_obj(fragment, lv_layer_top());
+}
+
+static void settings_closed_cb(void *userdata) {
+    streaming_controller_t *controller = userdata;
+    if (controller->settings_fragment == NULL) {
+        return;
+    }
+    controller->settings_fragment = NULL;
+    lv_obj_clear_flag(controller->dock, LV_OBJ_FLAG_HIDDEN);
+    app_input_set_group(&controller->global->ui.input, controller->group);
+    lv_group_focus_obj(controller->settings_btn);
+    lv_obj_add_state(controller->settings_btn, LV_STATE_FOCUS_KEY);
+    update_buttons_layout(controller);
+}
+
+/* ---- Shortcuts page ---------------------------------------------------- */
+
+typedef struct {
+    streaming_controller_t *controller;
+    int custom_index;   /* -1 for a built-in */
+    int builtin_index;  /* -1 for a custom one */
+} shortcut_row_t;
+
+static void shortcut_row_delete_cb(lv_event_t *e) {
+    lv_mem_free(lv_event_get_user_data(e));
+}
+
+static bool shortcuts_page_shown(streaming_controller_t *controller) {
+    return controller->page_shortcuts != NULL && !lv_obj_has_flag(controller->page_shortcuts, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void shortcuts_page_show(streaming_controller_t *controller) {
+    lv_obj_add_flag(controller->page_main, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_clear_flag(controller->page_shortcuts, LV_OBJ_FLAG_HIDDEN);
+    app_input_set_button_points(&controller->global->ui.input, NULL);
+    app_input_set_group(&controller->global->ui.input, controller->shortcuts_group);
+    shortcuts_rebuild(controller, 0);
+}
+
+static void shortcuts_page_close(streaming_controller_t *controller) {
+    lv_obj_add_flag(controller->page_shortcuts, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_clear_flag(controller->page_main, LV_OBJ_FLAG_HIDDEN);
+    app_input_set_group(&controller->global->ui.input, controller->group);
+    lv_group_focus_obj(controller->shortcuts_btn);
+    lv_obj_add_state(controller->shortcuts_btn, LV_STATE_FOCUS_KEY);
+    update_buttons_layout(controller);
+}
+
+static void shortcut_send(streaming_controller_t *controller, const shortcut_t *shortcut) {
+    app_t *app = controller->global;
+    if (app->session == NULL) {
+        return;
+    }
+    /* Back in the game first, so the host receives the keys with the stream focused. */
+    hide_overlay_impl(controller);
+    keyboard_input_send_shortcut(session_get_input(app->session), shortcut->keys, shortcut->key_count);
+}
+
+static void shortcut_delete_confirm_cb(lv_event_t *e) {
+    lv_obj_t *msgbox = lv_event_get_current_target(e);
+    shortcut_row_t *row = lv_event_get_user_data(e);
+    streaming_controller_t *controller = row->controller;
+    int index = row->custom_index;
+    bool remove = lv_msgbox_get_active_btn(msgbox) == 1;
+    lv_msgbox_close_async(msgbox);
+    app_input_set_group(&controller->global->ui.input, controller->shortcuts_group);
+    if (!remove || index < 0 || index >= app_configuration->custom_shortcuts_count) {
+        return;
+    }
+    shortcut_t *list = app_configuration->custom_shortcuts;
+    int count = app_configuration->custom_shortcuts_count;
+    memmove(&list[index], &list[index + 1], sizeof(shortcut_t) * (size_t) (count - index - 1));
+    app_configuration->custom_shortcuts_count = count - 1;
+    settings_save(app_configuration);
+    size_t builtin_count = 0;
+    shortcut_builtins(&builtin_count);
+    shortcuts_rebuild(controller, (int) builtin_count + index);
+}
+
+static void shortcut_ask_delete(streaming_controller_t *controller, int custom_index) {
+    static const char *btn_txts[] = {translatable("Cancel"), translatable("Delete"), ""};
+    char message[160];
+    snprintf(message, sizeof(message), locstr("Delete the shortcut \"%s\"?"),
+             app_configuration->custom_shortcuts[custom_index].name);
+    lv_obj_t *msgbox = lv_msgbox_create_i18n(NULL, NULL, message, btn_txts, false);
+    lv_obj_center(msgbox);
+    shortcut_row_t *ctx = lv_mem_alloc(sizeof(shortcut_row_t));
+    ctx->controller = controller;
+    ctx->custom_index = custom_index;
+    ctx->builtin_index = -1;
+    lv_obj_add_event_cb(msgbox, shortcut_delete_confirm_cb, LV_EVENT_VALUE_CHANGED, ctx);
+    lv_obj_add_event_cb(msgbox, shortcut_row_delete_cb, LV_EVENT_DELETE, ctx);
+}
+
+static void shortcut_editor_done(void *userdata, bool saved) {
+    streaming_controller_t *controller = userdata;
+    if (current_controller != controller) {
+        return;
+    }
+    app_input_set_group(&controller->global->ui.input, controller->shortcuts_group);
+    if (saved) {
+        size_t builtin_count = 0;
+        shortcut_builtins(&builtin_count);
+        shortcuts_rebuild(controller, (int) builtin_count + app_configuration->custom_shortcuts_count - 1);
+    }
+}
+
+static void shortcut_row_clicked(lv_event_t *e) {
+    shortcut_row_t *row = lv_event_get_user_data(e);
+    streaming_controller_t *controller = row->controller;
+    if (row->builtin_index >= 0) {
+        size_t count = 0;
+        const shortcut_t *builtins = shortcut_builtins(&count);
+        shortcut_send(controller, &builtins[row->builtin_index]);
+    } else if (row->custom_index >= 0) {
+        shortcut_send(controller, &app_configuration->custom_shortcuts[row->custom_index]);
+    } else {
+        shortcut_editor_open(shortcut_editor_done, controller);
+    }
+}
+
+static void shortcut_row_key(lv_event_t *e) {
+    shortcut_row_t *row = lv_event_get_user_data(e);
+    streaming_controller_t *controller = row->controller;
+    lv_group_t *group = controller->shortcuts_group;
+    switch (lv_event_get_key(e)) {
+        case LV_KEY_UP:
+            lv_group_focus_prev(group);
+            break;
+        case LV_KEY_DOWN:
+            lv_group_focus_next(group);
+            break;
+        case UI_KEY_Y:
+            if (row->custom_index >= 0) {
+                shortcut_ask_delete(controller, row->custom_index);
+            }
+            break;
+        case UI_KEY_LB:
+            /* Same button that opened the page closes it. */
+            shortcuts_page_close(controller);
+            return;
+        default:
+            return;
+    }
+    lv_obj_t *focused = lv_group_get_focused(group);
+    if (focused != NULL) {
+        lv_obj_add_state(focused, LV_STATE_FOCUS_KEY);
+        lv_obj_scroll_to_view(focused, LV_ANIM_ON);
+    }
+}
+
+static void shortcut_row_cancel(lv_event_t *e) {
+    shortcut_row_t *row = lv_event_get_user_data(e);
+    shortcuts_page_close(row->controller);
+}
+
+static void shortcut_row_bind(lv_obj_t *btn, streaming_controller_t *controller, int builtin_index,
+                              int custom_index) {
+    shortcut_row_t *row = lv_mem_alloc(sizeof(shortcut_row_t));
+    row->controller = controller;
+    row->builtin_index = builtin_index;
+    row->custom_index = custom_index;
+    /* Keys stay on the row: the page has its own group, outside the dock's navigation. */
+    lv_obj_clear_flag(btn, LV_OBJ_FLAG_EVENT_BUBBLE);
+    lv_group_add_obj(controller->shortcuts_group, btn);
+    lv_obj_add_event_cb(btn, shortcut_row_clicked, LV_EVENT_CLICKED, row);
+    lv_obj_add_event_cb(btn, shortcut_row_key, LV_EVENT_KEY, row);
+    lv_obj_add_event_cb(btn, shortcut_row_cancel, LV_EVENT_CANCEL, row);
+    lv_obj_add_event_cb(btn, shortcut_row_delete_cb, LV_EVENT_DELETE, row);
+}
+
+/* Rebuilt on every visit and after each change; translating the few names here is cheap and
+ * happens only on a button press, never per frame. */
+static void shortcuts_rebuild(streaming_controller_t *controller, int focus_index) {
+    lv_obj_t *list = controller->shortcuts_list;
+    lv_obj_clean(list);
+    char chord[96];
+
+    size_t builtin_count = 0;
+    const shortcut_t *builtins = shortcut_builtins(&builtin_count);
+    for (size_t i = 0; i < builtin_count; i++) {
+        shortcut_chord_text(&builtins[i], chord, sizeof(chord));
+        lv_obj_t *btn = streaming_shortcut_item(list, locstr(builtins[i].name), chord, false);
+        shortcut_row_bind(btn, controller, (int) i, -1);
+    }
+    for (int i = 0; i < app_configuration->custom_shortcuts_count; i++) {
+        const shortcut_t *custom = &app_configuration->custom_shortcuts[i];
+        shortcut_chord_text(custom, chord, sizeof(chord));
+        lv_obj_t *btn = streaming_shortcut_item(list, custom->name, chord, true);
+        shortcut_row_bind(btn, controller, -1, i);
+    }
+    if (app_configuration->custom_shortcuts_count < SHORTCUTS_CUSTOM_MAX) {
+        lv_obj_t *btn = streaming_shortcut_item(list, locstr("Add shortcut"), NULL, false);
+        lv_obj_t *icon = lv_label_create(btn);
+        lv_obj_set_style_text_font(icon, lv_theme_moonlight_get_iconfont_small(btn), 0);
+        lv_label_set_text_static(icon, MAT_SYMBOL_ADD);
+        lv_obj_move_to_index(icon, 0);
+        lv_obj_set_flex_flow(btn, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(btn, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_gap(btn, LV_DPX(8), 0);
+        lv_obj_set_width(lv_obj_get_child(btn, 1), LV_SIZE_CONTENT);
+        shortcut_row_bind(btn, controller, -1, -1);
+    }
+
+    uint32_t count = lv_obj_get_child_cnt(list);
+    if (count == 0) {
+        return;
+    }
+    if (focus_index < 0) {
+        focus_index = 0;
+    } else if ((uint32_t) focus_index >= count) {
+        focus_index = (int) count - 1;
+    }
+    lv_obj_t *target = lv_obj_get_child(list, focus_index);
+    lv_group_focus_obj(target);
+    lv_obj_add_state(target, LV_STATE_FOCUS_KEY);
+    lv_obj_update_layout(list);
+    lv_obj_scroll_to_view(target, LV_ANIM_OFF);
 }
 
 static bool stats_btn_focused(streaming_controller_t *controller) {
@@ -788,6 +1162,10 @@ static void update_buttons_layout(streaming_controller_t *controller) {
     lv_area_center(&coords, &controller->button_points[1]);
     lv_obj_get_coords(controller->suspend_btn, &coords);
     lv_area_center(&coords, &controller->button_points[3]);
+    /* Remote colour keys: red quits, green toggles the mouse, yellow disconnects, blue types. */
+    lv_obj_update_layout(controller->dock);
+    lv_obj_get_coords(controller->vmouse_btn, &coords);
+    lv_area_center(&coords, &controller->button_points[2]);
     lv_obj_get_coords(controller->kbd_btn, &coords);
     lv_area_center(&coords, &controller->button_points[4]);
     app_input_set_button_points(&controller->global->ui.input, controller->button_points);
@@ -817,7 +1195,7 @@ static void streaming_set_stats_pinned(streaming_controller_t *controller, bool 
         if (app_configuration->show_stats_compact) {
             lv_obj_align(stats, LV_ALIGN_TOP_LEFT, 0, 0);
         } else {
-            lv_obj_align(stats, LV_ALIGN_TOP_RIGHT, -LV_DPX(12), LV_DPX(12));
+            lv_obj_align(stats, LV_ALIGN_TOP_LEFT, LV_DPX(12), LV_DPX(12));
         }
         lv_obj_add_state(stats, LV_STATE_USER_1);
         lv_obj_add_state(controller->stats_pin, LV_STATE_CHECKED);
@@ -826,6 +1204,12 @@ static void streaming_set_stats_pinned(streaming_controller_t *controller, bool 
         lv_obj_set_parent(stats, controller->base.obj);
         lv_obj_clear_state(stats, LV_STATE_USER_1);
         lv_obj_clear_state(controller->stats_pin, LV_STATE_CHECKED);
+    }
+    streaming_stats_fit(controller);
+    if (pinned) {
+        lv_obj_add_state(controller->stats_btn, LV_STATE_CHECKED);
+    } else {
+        lv_obj_clear_state(controller->stats_btn, LV_STATE_CHECKED);
     }
 }
 
@@ -876,9 +1260,6 @@ static void stats_toggle_compact(void *userdata) {
     if (key_focus) {
         // Focus set outside input handling doesn't get the keypad outline by itself
         lv_obj_add_state(controller->stats_compact_btn, LV_STATE_FOCUS_KEY);
-    }
-    if (overlay_showing) {
-        overlay_place_video(controller);
     }
     streaming_refresh_stats();
 }

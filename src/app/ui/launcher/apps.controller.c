@@ -21,6 +21,9 @@
 #include "util/i18n.h"
 #include "pair.dialog.h"
 #include "ui/common/progress_dialog.h"
+#include "ui/common/button_hint.h"
+#include "lvgl/theme/lv_theme_moonlight.h"
+#include "lvgl/font/material_icons_regular_symbols.h"
 
 #include "lvgl/theme/lv_theme_moonlight_colors.h"
 
@@ -223,6 +226,8 @@ static lv_obj_t *apps_view(lv_fragment_t *self, lv_obj_t *container) {
     lv_obj_set_scrollbar_mode(applist, LV_SCROLLBAR_MODE_OFF);
     lv_obj_set_style_pad_hor(applist, lv_dpx(24), 0);
     lv_obj_set_style_pad_ver(applist, lv_dpx(16), 0);
+    /* Room for the button hint bar under the last row. */
+    lv_obj_set_style_pad_bottom(applist, lv_dpx(44), 0);
     lv_obj_set_style_pad_gap(applist, lv_dpx(12), 0);
     lv_obj_set_style_radius(applist, 0, 0);
     lv_obj_set_style_border_side(applist, LV_BORDER_SIDE_NONE, 0);
@@ -234,6 +239,13 @@ static lv_obj_t *apps_view(lv_fragment_t *self, lv_obj_t *container) {
     lv_obj_update_layout(applist);
 
     lv_gridview_set_adapter(applist, &apps_adapter);
+
+    lv_obj_t *hints = controller->hints = button_hint_bar_create(view);
+    button_hint_bar_add(hints, UI_BUTTON_A, locstr("Play"));
+    button_hint_bar_add(hints, UI_BUTTON_Y, locstr("Options"));
+    button_hint_bar_add(hints, UI_BUTTON_B, locstr("Menu"));
+    lv_obj_align(hints, LV_ALIGN_BOTTOM_RIGHT, -lv_dpx(24), -lv_dpx(12));
+    lv_obj_add_flag(hints, LV_OBJ_FLAG_HIDDEN);
     lv_obj_t *appload = controller->appload = lv_spinner_create(view, 1000, 60);
     launcher_fragment_t *parent_controller = (launcher_fragment_t *) lv_fragment_get_parent(&controller->base);
     lv_group_add_obj(parent_controller->detail_group, appload);
@@ -601,6 +613,7 @@ static void update_view_state(apps_fragment_t *controller) {
 
 static void show_progress(apps_fragment_t *fragment) {
     lv_obj_add_flag(fragment->applist, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(fragment->hints, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(fragment->apperror, LV_OBJ_FLAG_HIDDEN);
     lv_obj_clear_flag(fragment->appload, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(fragment->actions, LV_OBJ_FLAG_HIDDEN);
@@ -612,6 +625,7 @@ static void show_progress(apps_fragment_t *fragment) {
 
 static void show_ok(apps_fragment_t *fragment) {
     lv_obj_clear_flag(fragment->applist, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_clear_flag(fragment->hints, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(fragment->apperror, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(fragment->appload, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(fragment->actions, LV_OBJ_FLAG_HIDDEN);
@@ -639,6 +653,7 @@ static void show_ok(apps_fragment_t *fragment) {
 
 static void show_error(apps_fragment_t *fragment, const char *title, const char *hint, const char *detail) {
     lv_obj_add_flag(fragment->appload, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(fragment->hints, LV_OBJ_FLAG_HIDDEN);
     lv_obj_clear_flag(fragment->apperror, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(fragment->applist, LV_OBJ_FLAG_HIDDEN);
     lv_obj_clear_flag(fragment->actions, LV_OBJ_FLAG_HIDDEN);
@@ -967,46 +982,111 @@ static void wake_retry_tick(lv_timer_t *timer) {
     pcmanager_request_update(pcmanager, &controller->uuid, NULL, NULL);
 }
 
+/* One row of the game options card: icon, label, and an accent colour for the main action. */
+static lv_obj_t *context_menu_row(lv_obj_t *content, const char *icon, const char *label, lv_color_t accent,
+                                  bool primary, void *action) {
+    lv_obj_t *row = lv_btn_create(content);
+    lv_obj_add_flag(row, LV_OBJ_FLAG_EVENT_BUBBLE);
+    lv_obj_set_user_data(row, action);
+    lv_obj_set_size(row, LV_PCT(100), LV_DPX(52));
+    lv_obj_set_style_radius(row, LV_DPX(12), 0);
+    lv_obj_set_style_pad_hor(row, LV_DPX(16), 0);
+    lv_obj_set_style_pad_gap(row, LV_DPX(14), 0);
+    lv_obj_set_style_shadow_width(row, 0, 0);
+    lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(row, primary ? accent : lv_color_hex(0x1C2028), 0);
+    lv_obj_set_style_bg_color(row, primary ? lv_color_lighten(accent, LV_OPA_20) : lv_color_hex(0x2A303B),
+                              LV_STATE_FOCUS_KEY);
+    lv_obj_set_style_border_width(row, LV_DPX(3), 0);
+    lv_obj_set_style_border_color(row, lv_color_hex(0x3B82F6), 0);
+    lv_obj_set_style_border_opa(row, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_opa(row, LV_OPA_COVER, LV_STATE_FOCUS_KEY);
+    if (primary) {
+        lv_obj_set_style_border_color(row, lv_color_white(), LV_STATE_FOCUS_KEY);
+    }
+    lv_obj_set_style_outline_width(row, 0, LV_STATE_FOCUS_KEY);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+
+    lv_obj_t *icon_label = lv_label_create(row);
+    lv_obj_set_style_text_font(icon_label, lv_theme_moonlight_get_iconfont_normal(row), 0);
+    lv_obj_set_style_text_color(icon_label, primary ? lv_color_white() : accent, 0);
+    lv_label_set_text_static(icon_label, icon);
+
+    lv_obj_t *text = lv_label_create(row);
+    lv_obj_set_flex_grow(text, 1);
+    lv_obj_set_style_text_color(text, lv_color_white(), 0);
+    lv_label_set_long_mode(text, LV_LABEL_LONG_DOT);
+    lv_label_set_text(text, label);
+    return row;
+}
+
 static void open_context_menu(apps_fragment_t *fragment, appitem_viewholder_t *holder) {
     const apploader_item_t *app = apploader_list_item_by_id(fragment->apploader_apps, holder->app_id);
     assert(app != NULL);
-    lv_obj_t *msgbox = lv_msgbox_create(NULL, app->base.name, NULL, NULL, false);
+    lv_obj_t *msgbox = lv_msgbox_create(NULL, NULL, NULL, NULL, false);
     lv_obj_set_user_data(msgbox, (void *) holder);
+    /* A roomier card than the theme's default dialog, so the rows breathe. */
+    lv_obj_set_style_max_width(msgbox, LV_PCT(90), 0);
+    lv_obj_set_width(msgbox, LV_DPX(420));
+    lv_obj_set_style_radius(msgbox, LV_DPX(20), 0);
+    lv_obj_set_style_pad_all(msgbox, LV_DPX(22), 0);
+    lv_obj_set_style_bg_color(msgbox, lv_color_hex(0x12151B), 0);
+    lv_obj_set_style_border_color(msgbox, lv_color_hex(0x2A2E37), 0);
+
     lv_obj_t *content = lv_msgbox_get_content(msgbox);
     lv_obj_add_flag(content, LV_OBJ_FLAG_EVENT_BUBBLE);
+    lv_obj_set_width(content, LV_PCT(100));
     lv_obj_set_flex_flow(content, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_gap(content, LV_DPX(10), 0);
+    lv_obj_set_style_pad_all(content, 0, 0);
 
     lv_obj_add_event_cb(content, context_menu_cancel_cb, LV_EVENT_CANCEL, fragment);
     lv_obj_add_event_cb(content, context_menu_click_cb, LV_EVENT_SHORT_CLICKED, fragment);
 
+    /* Header: small caption over the game's name. Not clickable, so it stays out of the
+     * click handler's direct-child check and out of focus. */
+    lv_obj_t *header = lv_obj_create(content);
+    lv_obj_remove_style_all(header);
+    lv_obj_set_size(header, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(header, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_bottom(header, LV_DPX(6), 0);
+    lv_obj_clear_flag(header, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_t *caption = lv_label_create(header);
+    lv_obj_set_style_text_font(caption, lv_theme_get_font_small(header), 0);
+    lv_obj_set_style_text_color(caption, lv_color_hex(0x9CA3AF), 0);
+    lv_label_set_text(caption, locstr("Game options"));
+    lv_obj_t *title = lv_label_create(header);
+    lv_obj_set_width(title, LV_PCT(100));
+    lv_obj_set_style_text_font(title, lv_theme_get_font_large(header), 0);
+    lv_obj_set_style_text_color(title, lv_color_white(), 0);
+    lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
+    lv_label_set_text(title, app->base.name);
+
     int currentId = pcmanager_server_current_app(pcmanager, &fragment->uuid);
     if (!currentId || currentId == app->base.id) {
-        lv_obj_t *start_btn = lv_list_add_btn(content, NULL,
-                                              currentId == app->base.id ? locstr("Resume streaming")
-                                                                        : locstr("Start streaming"));
-        lv_obj_add_flag(start_btn, LV_OBJ_FLAG_EVENT_BUBBLE);
-        lv_obj_set_user_data(start_btn, launcher_launch_game);
+        context_menu_row(content, MAT_SYMBOL_PLAY_ARROW,
+                         currentId == app->base.id ? locstr("Resume streaming") : locstr("Start streaming"),
+                         lv_color_hex(0x2563EB), true, launcher_launch_game);
     }
-
     if (currentId) {
-        lv_obj_t *quit_btn = lv_list_add_btn(content, NULL, locstr("Stop streaming"));
-        lv_obj_add_flag(quit_btn, LV_OBJ_FLAG_EVENT_BUBBLE);
-        lv_obj_set_user_data(quit_btn, launcher_quit_game);
+        context_menu_row(content, MAT_SYMBOL_STOP, locstr("Stop streaming"), lv_color_hex(0xE8403A), false,
+                         launcher_quit_game);
     }
-    lv_obj_t *fav_btn = lv_list_add_btn(content, NULL, app->fav ? locstr("Unstar") : locstr("Star"));
-    lv_obj_add_flag(fav_btn, LV_OBJ_FLAG_EVENT_BUBBLE);
-    lv_obj_set_user_data(fav_btn, launcher_toggle_fav);
+    context_menu_row(content, app->fav ? MAT_SYMBOL_STAR : MAT_SYMBOL_STAR_BORDER,
+                     app->fav ? locstr("Unstar") : locstr("Star"), lv_color_hex(0xF2C318), false,
+                     launcher_toggle_fav);
+    context_menu_row(content, app->hidden ? MAT_SYMBOL_VISIBILITY : MAT_SYMBOL_VISIBILITY_OFF,
+                     app->hidden ? locstr("Unhide") : locstr("Hide"), lv_color_hex(0x9CA3AF), false,
+                     launcher_toggle_hidden);
+    context_menu_row(content, MAT_SYMBOL_INFO, locstr("Info"), lv_color_hex(0x3A8BF0), false, app_detail_dialog);
+    context_menu_row(content, MAT_SYMBOL_CLOSE, locstr("Cancel"), lv_color_hex(0x9CA3AF), false, NULL);
 
-    lv_obj_t *hide_btn = lv_list_add_btn(content, NULL, app->hidden ? locstr("Unhide") : locstr("Hide"));
-    lv_obj_add_flag(hide_btn, LV_OBJ_FLAG_EVENT_BUBBLE);
-    lv_obj_set_user_data(hide_btn, launcher_toggle_hidden);
-
-    lv_obj_t *info_btn = lv_list_add_btn(content, NULL, locstr("Info"));
-    lv_obj_add_flag(info_btn, LV_OBJ_FLAG_EVENT_BUBBLE);
-    lv_obj_set_user_data(info_btn, app_detail_dialog);
-
-    lv_obj_t *cancel_btn = lv_list_add_btn(content, NULL, locstr("Cancel"));
-    lv_obj_add_flag(cancel_btn, LV_OBJ_FLAG_EVENT_BUBBLE);
+    lv_obj_t *hints = button_hint_bar_create(content);
+    lv_obj_set_style_pad_top(hints, LV_DPX(4), 0);
+    button_hint_bar_add(hints, UI_BUTTON_A, locstr("Select"));
+    button_hint_bar_add(hints, UI_BUTTON_B, locstr("Close"));
+    lv_obj_set_align(hints, LV_ALIGN_CENTER);
     lv_obj_center(msgbox);
 }
 
@@ -1126,10 +1206,23 @@ void apps_focus_rail(apps_fragment_t *controller) {
 }
 
 static void applist_key_up_to_topbar(lv_event_t *event) {
-    if (lv_event_get_code(event) != LV_EVENT_KEY || lv_event_get_key(event) != LV_KEY_UP) {
+    if (lv_event_get_code(event) != LV_EVENT_KEY) {
         return;
     }
     apps_fragment_t *controller = lv_event_get_user_data(event);
+    if (lv_event_get_key(event) == UI_KEY_Y) {
+        /* Y: the focused game's options, same menu as a long press. */
+        int focused = lv_gridview_get_focused_index(controller->applist);
+        lv_obj_t *item = focused >= 0 ? lv_gridview_get_item_view(controller->applist, focused) : NULL;
+        if (item != NULL && lv_obj_get_user_data(item) != NULL) {
+            open_context_menu(controller, (appitem_viewholder_t *) lv_obj_get_user_data(item));
+        }
+        lv_event_stop_processing(event);
+        return;
+    }
+    if (lv_event_get_key(event) != LV_KEY_UP) {
+        return;
+    }
     int idx = lv_gridview_get_focused_index(controller->applist);
     if (idx < 0 || idx >= controller->col_count) {
         return;

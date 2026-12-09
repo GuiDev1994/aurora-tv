@@ -19,6 +19,11 @@ typedef struct app_t app_t;
 typedef struct settings_open_args_t {
     app_t *app;
     struct launcher_fragment_t *launcher;
+    /** Card over the running stream (no launcher): same layout as the launcher overlay. */
+    bool overlay;
+    /** Called once the overlay card is gone (stream menu takes input back). */
+    void (*closed_cb)(void *userdata);
+    void *closed_userdata;
 } settings_open_args_t;
 
 typedef struct {
@@ -29,6 +34,10 @@ typedef struct {
 
     /** Embedded below launcher top bar when non-NULL; traditional full-window UI otherwise. */
     struct launcher_fragment_t *launcher_host;
+    /** Card layout (launcher overlay or over the stream); false only for the full-window UI. */
+    bool embedded;
+    void (*closed_cb)(void *userdata);
+    void *closed_userdata;
 
     lv_obj_t *nav;
     lv_group_t *nav_group;

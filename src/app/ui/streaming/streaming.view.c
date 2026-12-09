@@ -7,6 +7,8 @@
 #include "util/font.h"
 #include "util/log_overlay.h"
 #include "hints.h"
+#include "ui/common/button_hint.h"
+#include "lvgl/font/material_icons_regular_symbols.h"
 
 #include "lvgl/ext/lv_child_group.h"
 #include "lvgl/theme/lv_theme_moonlight.h"
@@ -24,6 +26,19 @@ static lv_obj_t *gfn_metric_box(lv_obj_t *parent, const char *unit, const char *
 static lv_obj_t *gfn_section_title(lv_obj_t *parent, const char *title);
 
 static lv_obj_t *gfn_kv_row(lv_obj_t *parent, const char *key);
+
+static lv_obj_t *dock_page(lv_obj_t *dock);
+
+static void dock_hint_bar_wrap(lv_obj_t *bar);
+
+static lv_obj_t *dock_card(lv_obj_t *parent, streaming_controller_t *controller, const char *symbol,
+                           const char *label, ui_button_t button);
+
+static lv_obj_t *dock_row_btn(lv_obj_t *parent, streaming_controller_t *controller, const char *symbol,
+                              const char *label);
+
+static lv_obj_t *dock_pill(lv_obj_t *parent, streaming_controller_t *controller, const char *symbol,
+                           const char *label, lv_color_t color);
 
 lv_obj_t *streaming_scene_create(lv_fragment_t *self, lv_obj_t *parent) {
     streaming_controller_t *controller = (streaming_controller_t *) self;
@@ -49,100 +64,114 @@ lv_obj_t *streaming_scene_create(lv_fragment_t *self, lv_obj_t *parent) {
     lv_obj_clear_flag(overlay, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_size(overlay, LV_PCT(100), LV_PCT(100));
 
-    /* GFN-style panel sits over the video (left). Don't shrink the video pane. */
-    int stats_w = 0;
-    lv_disp_t *disp = lv_disp_get_default();
-    int video_w = lv_disp_get_hor_res(disp) - LV_DPX(20) * 2 - (stats_w ? LV_DPX(30) + stats_w : 0);
-    int video_h_pct = video_w * 100 / lv_disp_get_hor_res(disp);
-
+    /* The video stays full size behind the menu; this box only anchors the stats panel. */
     lv_obj_t *video = lv_obj_create(overlay);
     lv_obj_remove_style_all(video);
-    lv_obj_set_size(video, video_w, LV_PCT(video_h_pct));
+    lv_obj_set_size(video, LV_PCT(100), LV_PCT(100));
     lv_obj_clear_flag(video, LV_OBJ_FLAG_CLICKABLE);
     controller->video = video;
 
-    lv_obj_t *bottom_stack = lv_obj_create(overlay);
-    lv_obj_remove_style_all(bottom_stack);
-    lv_obj_set_width(bottom_stack, LV_PCT(100));
-    lv_obj_set_height(bottom_stack, LV_DPX(260));
-    lv_obj_align(bottom_stack, LV_ALIGN_BOTTOM_MID, 0, 0);
-    lv_obj_set_layout(bottom_stack, LV_LAYOUT_FLEX);
-    lv_obj_set_flex_flow(bottom_stack, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(bottom_stack, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_clear_flag(bottom_stack, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_flag(bottom_stack, LV_OBJ_FLAG_EVENT_BUBBLE);
+    /* Gamepad dock on the right edge: big cards with the button that also triggers them. */
+    lv_obj_t *dock = lv_obj_create(overlay);
+    lv_obj_remove_style_all(dock);
+    lv_obj_set_size(dock, streaming_dock_width(), LV_PCT(100));
+    lv_obj_align(dock, LV_ALIGN_RIGHT_MID, 0, 0);
+    lv_obj_set_style_bg_color(dock, lv_color_hex(0x0E1116), 0);
+    lv_obj_set_style_bg_opa(dock, LV_OPA_90, 0);
+    lv_obj_set_style_border_side(dock, LV_BORDER_SIDE_LEFT, 0);
+    lv_obj_set_style_border_width(dock, LV_DPX(1), 0);
+    lv_obj_set_style_border_color(dock, lv_color_hex(0x2A2E37), 0);
+    lv_obj_set_style_text_color(dock, lv_color_white(), 0);
+    lv_obj_clear_flag(dock, LV_OBJ_FLAG_SCROLLABLE);
+    /* Clicks on the dock's background must not reach the overlay, which closes the menu. */
+    lv_obj_add_flag(dock, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_flag(dock, LV_OBJ_FLAG_EVENT_BUBBLE);
+    controller->dock = dock;
+    controller->actions = dock;
 
-    lv_obj_t *actions = lv_obj_create(bottom_stack);
-    lv_obj_remove_style_all(actions);
-    lv_obj_set_size(actions, LV_PCT(100), LV_DPX(200));
-    lv_obj_clear_flag(actions, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_layout(actions, LV_LAYOUT_FLEX);
-    lv_obj_set_flex_align(actions, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
-    lv_obj_set_style_pad_gap(actions, LV_DPX(15), 0);
-    lv_obj_set_style_pad_all(actions, LV_DPX(20), 0);
-    static const lv_grad_dsc_t actions_grad = {
-            .dir = LV_GRAD_DIR_VER,
-            .stops = {
-                    {.color = {.ch ={0, 0, 0, 0}}, .frac = 0},
-                    {.color = {.ch ={0, 0, 0, 255}}, .frac = 255},
-            },
-            .stops_count = 2
-    };
-    lv_obj_set_style_bg_grad(actions, &actions_grad, 0);
-    // We need a non-opaque opacity to properly render the elements
-    lv_obj_set_style_bg_opa(actions, LV_OPA_COVER, 0);
-    lv_obj_add_flag(actions, LV_OBJ_FLAG_EVENT_BUBBLE);
-    lv_obj_add_event_cb(actions, cb_child_group_add, LV_EVENT_CHILD_CREATED, controller->group);
+    /* Main page */
+    lv_obj_t *page = dock_page(dock);
+    controller->page_main = page;
 
-    lv_obj_t *kbd_btn = lv_btn_create(actions);
-    lv_obj_add_flag(kbd_btn, LV_OBJ_FLAG_EVENT_BUBBLE);
-    lv_obj_add_style(kbd_btn, &controller->overlay_button_style, 0);
-    lv_obj_add_style(kbd_btn, &controller->overlay_button_style_focused, LV_STATE_FOCUS_KEY);
-    lv_obj_set_style_bg_color(kbd_btn, lv_palette_main(LV_PALETTE_BLUE), 0);
-    lv_obj_t *kbd_label = lv_label_create(kbd_btn);
-    lv_obj_add_style(kbd_label, &controller->overlay_button_label_style, 0);
-    lv_label_set_text(kbd_label, locstr("Full keyboard"));
+    lv_obj_t *caption = lv_label_create(page);
+    lv_obj_set_style_text_font(caption, lv_theme_get_font_small(page), 0);
+    lv_obj_set_style_text_color(caption, lv_color_hex(0x9CA3AF), 0);
+    lv_label_set_text(caption, locstr("Now playing"));
 
-    lv_obj_t *vmouse_btn = lv_btn_create(actions);
-    lv_obj_add_flag(vmouse_btn, LV_OBJ_FLAG_EVENT_BUBBLE);
-    lv_obj_add_style(vmouse_btn, &controller->overlay_button_style, 0);
-    lv_obj_add_style(vmouse_btn, &controller->overlay_button_style_focused, LV_STATE_FOCUS_KEY);
-    lv_obj_set_style_bg_color(vmouse_btn, lv_palette_main(LV_PALETTE_GREEN), 0);
-    lv_obj_t *vmouse_label = lv_label_create(vmouse_btn);
-    lv_obj_add_style(vmouse_label, &controller->overlay_button_label_style, 0);
-    lv_label_set_text(vmouse_label, locstr("Virtual Mouse"));
+    lv_obj_t *title = lv_label_create(page);
+    lv_obj_set_width(title, LV_PCT(100));
+    lv_obj_set_style_text_font(title, lv_theme_get_font_large(page), 0);
+    lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
+    lv_label_set_text(title, controller->app_name[0] ? controller->app_name : "-");
 
-    lv_obj_t *actions_spacing = lv_obj_create(actions);
-    lv_obj_remove_style_all(actions_spacing);
-    lv_obj_set_flex_grow(actions_spacing, 1);
+    lv_obj_t *cards = lv_obj_create(page);
+    lv_obj_remove_style_all(cards);
+    lv_obj_set_size(cards, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(cards, LV_FLEX_FLOW_ROW_WRAP);
+    lv_obj_set_style_pad_gap(cards, LV_DPX(10), 0);
+    lv_obj_set_style_pad_top(cards, LV_DPX(8), 0);
+    lv_obj_clear_flag(cards, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(cards, LV_OBJ_FLAG_EVENT_BUBBLE | LV_OBJ_FLAG_OVERFLOW_VISIBLE);
 
-    lv_obj_t *suspend_btn = lv_btn_create(actions);
-    lv_obj_add_flag(suspend_btn, LV_OBJ_FLAG_EVENT_BUBBLE);
-    lv_obj_add_style(suspend_btn, &controller->overlay_button_style, 0);
-    lv_obj_add_style(suspend_btn, &controller->overlay_button_style_focused, LV_STATE_FOCUS_KEY);
-    lv_obj_set_style_bg_color(suspend_btn, lv_palette_main(LV_PALETTE_AMBER), 0);
-    lv_obj_t *suspend_lbl = lv_label_create(suspend_btn);
-    lv_obj_add_style(suspend_lbl, &controller->overlay_button_label_style, 0);
-    lv_label_set_text(suspend_lbl, locstr("Disconnect"));
+    controller->kbd_btn = dock_card(cards, controller, MAT_SYMBOL_KEYBOARD, locstr("Keyboard"), UI_BUTTON_Y);
+    controller->vmouse_btn = dock_card(cards, controller, MAT_SYMBOL_MOUSE, locstr("Mouse"), UI_BUTTON_X);
+    controller->shortcuts_btn = dock_card(cards, controller, MAT_SYMBOL_BOLT, locstr("Shortcuts"), UI_BUTTON_LB);
+    controller->stats_btn = dock_card(cards, controller, MAT_SYMBOL_BAR_CHART, locstr("Stats"), UI_BUTTON_RB);
 
-    lv_obj_t *exit_btn = lv_btn_create(actions);
-    lv_obj_add_flag(exit_btn, LV_OBJ_FLAG_EVENT_BUBBLE);
-    lv_obj_add_style(exit_btn, &controller->overlay_button_style, 0);
-    lv_obj_add_style(exit_btn, &controller->overlay_button_style_focused, LV_STATE_FOCUS_KEY);
-    lv_obj_set_style_bg_color(exit_btn, lv_palette_main(LV_PALETTE_RED), 0);
-    lv_obj_t *exit_lbl = lv_label_create(exit_btn);
-    lv_obj_add_style(exit_lbl, &controller->overlay_button_label_style, 0);
-    lv_label_set_text(exit_lbl, locstr("Quit game"));
+    lv_obj_t *settings_btn = dock_row_btn(page, controller, MAT_SYMBOL_SETTINGS, locstr("Settings"));
+    controller->settings_btn = settings_btn;
+
+    lv_obj_t *spacer = lv_obj_create(page);
+    lv_obj_remove_style_all(spacer);
+    lv_obj_set_width(spacer, LV_PCT(100));
+    lv_obj_set_flex_grow(spacer, 1);
+
+    lv_obj_t *session_row = lv_obj_create(page);
+    lv_obj_remove_style_all(session_row);
+    lv_obj_set_size(session_row, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(session_row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_gap(session_row, LV_DPX(10), 0);
+    lv_obj_clear_flag(session_row, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(session_row, LV_OBJ_FLAG_EVENT_BUBBLE | LV_OBJ_FLAG_OVERFLOW_VISIBLE);
+    controller->suspend_btn = dock_pill(session_row, controller, MAT_SYMBOL_LOGOUT, locstr("Disconnect"),
+                                        lv_color_hex(0x2A2E37));
+    controller->quit_btn = dock_pill(session_row, controller, MAT_SYMBOL_POWER_SETTINGS_NEW, locstr("Quit game"),
+                                     lv_color_hex(0xB3261E));
+
+    lv_obj_t *hints = button_hint_bar_create(page);
+    dock_hint_bar_wrap(hints);
+    button_hint_bar_add(hints, UI_BUTTON_A, locstr("Select"));
+    button_hint_bar_add(hints, UI_BUTTON_B, locstr("Return to game"));
+
+    /* Shortcuts page: filled by the controller each time it opens. */
+    lv_obj_t *sc_page = dock_page(dock);
+    controller->page_shortcuts = sc_page;
+    lv_obj_add_flag(sc_page, LV_OBJ_FLAG_HIDDEN);
+
+    lv_obj_t *sc_title = lv_label_create(sc_page);
+    lv_obj_set_style_text_font(sc_title, lv_theme_get_font_large(sc_page), 0);
+    lv_label_set_text(sc_title, locstr("Shortcuts"));
+
+    lv_obj_t *sc_list = lv_obj_create(sc_page);
+    lv_obj_remove_style_all(sc_list);
+    lv_obj_set_width(sc_list, LV_PCT(100));
+    lv_obj_set_flex_grow(sc_list, 1);
+    lv_obj_set_flex_flow(sc_list, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_gap(sc_list, LV_DPX(6), 0);
+    lv_obj_set_style_pad_all(sc_list, LV_DPX(4), 0);
+    lv_obj_set_scroll_dir(sc_list, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(sc_list, LV_SCROLLBAR_MODE_OFF);
+    controller->shortcuts_list = sc_list;
+
+    lv_obj_t *sc_hints = button_hint_bar_create(sc_page);
+    dock_hint_bar_wrap(sc_hints);
+    button_hint_bar_add(sc_hints, UI_BUTTON_A, locstr("Send"));
+    button_hint_bar_add(sc_hints, UI_BUTTON_Y, locstr("Delete"));
+    button_hint_bar_add(sc_hints, UI_BUTTON_B, locstr("Back"));
 
     streaming_stats_create(controller, overlay);
 
     lv_obj_add_flag(overlay, LV_OBJ_FLAG_HIDDEN);
-
-    controller->actions = actions;
-    controller->kbd_btn = kbd_btn;
-    controller->vmouse_btn = vmouse_btn;
-    controller->quit_btn = exit_btn;
-    controller->suspend_btn = suspend_btn;
 
     streaming_overlay_resized(controller);
 
@@ -154,10 +183,6 @@ lv_obj_t *streaming_scene_create(lv_fragment_t *self, lv_obj_t *parent) {
 }
 
 void streaming_stats_create(streaming_controller_t *controller, lv_obj_t *parent) {
-    /* The compact bar runs across the top, so the overlay video starts below it. */
-    int video_top = app_configuration->show_stats_compact ? LV_DPX(36) : LV_DPX(20);
-    lv_obj_align(controller->video, LV_ALIGN_TOP_LEFT, LV_DPX(20), video_top);
-
     lv_obj_t *stats = lv_obj_create(parent);
     lv_obj_remove_style_all(stats);
     lv_obj_set_style_text_color(stats, lv_color_white(), 0);
@@ -199,7 +224,7 @@ void streaming_stats_create(streaming_controller_t *controller, lv_obj_t *parent
         lv_obj_set_style_pad_bottom(stats, LV_DPX(6), 0);
         lv_obj_set_style_pad_gap(stats, LV_DPX(2), 0);
         lv_obj_set_style_radius(stats, LV_DPX(6), 0);
-        lv_obj_align(stats, LV_ALIGN_TOP_RIGHT, -LV_DPX(12), LV_DPX(12));
+        lv_obj_align(stats, LV_ALIGN_TOP_LEFT, LV_DPX(12), LV_DPX(12));
         controller->stats_items.header = overlay_title(stats, locstr("Performance"), controller);
         lv_obj_set_flex_grow(controller->stats_items.header, 0);
         controller->stats_compact_label = NULL;
@@ -238,6 +263,7 @@ void streaming_stats_create(streaming_controller_t *controller, lv_obj_t *parent
     }
 
     controller->stats = stats;
+    streaming_stats_fit(controller);
 }
 
 void streaming_styles_init(streaming_controller_t *controller) {
@@ -396,4 +422,185 @@ static lv_obj_t *stats_header_btn(lv_obj_t *parent, streaming_controller_t *cont
     lv_obj_set_style_text_font(content, lv_theme_moonlight_get_iconfont_small(content), 0);
     lv_img_set_src(content, symbol);
     return btn;
+}
+
+lv_coord_t streaming_dock_width(void) {
+    lv_coord_t hor = lv_disp_get_hor_res(lv_disp_get_default());
+    lv_coord_t width = hor * 30 / 100;
+    return width < LV_DPX(260) ? LV_DPX(260) : width;
+}
+
+void streaming_stats_fit(streaming_controller_t *controller) {
+    lv_obj_t *stats = controller->stats;
+    if (stats == NULL || !app_configuration->show_stats_compact) {
+        return;
+    }
+    if (lv_obj_get_parent(stats) == lv_layer_top()) {
+        lv_obj_set_width(stats, LV_PCT(100));
+    } else {
+        lv_obj_set_width(stats, lv_disp_get_hor_res(lv_disp_get_default()) - streaming_dock_width());
+    }
+}
+
+static void dock_focus_style(lv_obj_t *btn) {
+    lv_obj_set_style_border_width(btn, LV_DPX(3), 0);
+    lv_obj_set_style_border_color(btn, lv_color_hex(0x3B82F6), 0);
+    lv_obj_set_style_border_opa(btn, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_opa(btn, LV_OPA_COVER, LV_STATE_FOCUS_KEY);
+    lv_obj_set_style_outline_width(btn, 0, LV_STATE_FOCUS_KEY);
+    lv_obj_set_style_transform_width(btn, LV_DPX(2), LV_STATE_FOCUS_KEY);
+    lv_obj_set_style_transform_height(btn, LV_DPX(2), LV_STATE_FOCUS_KEY);
+    lv_obj_set_style_shadow_width(btn, 0, 0);
+    lv_obj_add_flag(btn, LV_OBJ_FLAG_EVENT_BUBBLE);
+}
+
+static void dock_take_focus(lv_obj_t *btn, streaming_controller_t *controller) {
+    if (lv_obj_get_group(btn) != NULL) {
+        lv_group_remove_obj(btn);
+    }
+    lv_group_add_obj(controller->group, btn);
+}
+
+static lv_obj_t *dock_page(lv_obj_t *dock) {
+    lv_obj_t *page = lv_obj_create(dock);
+    lv_obj_remove_style_all(page);
+    lv_obj_set_size(page, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_flex_flow(page, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_hor(page, LV_DPX(18), 0);
+    lv_obj_set_style_pad_top(page, LV_DPX(22), 0);
+    lv_obj_set_style_pad_bottom(page, LV_DPX(14), 0);
+    lv_obj_set_style_pad_gap(page, LV_DPX(8), 0);
+    lv_obj_clear_flag(page, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(page, LV_OBJ_FLAG_EVENT_BUBBLE | LV_OBJ_FLAG_OVERFLOW_VISIBLE);
+    return page;
+}
+
+static lv_obj_t *dock_card(lv_obj_t *parent, streaming_controller_t *controller, const char *symbol,
+                           const char *label, ui_button_t button) {
+    lv_obj_t *card = lv_btn_create(parent);
+    dock_take_focus(card, controller);
+    dock_focus_style(card);
+    /* Two per row: half the row minus half the gap. */
+    lv_obj_set_size(card, LV_PCT(48), LV_DPX(84));
+    lv_obj_set_style_radius(card, LV_DPX(12), 0);
+    lv_obj_set_style_pad_all(card, LV_DPX(10), 0);
+    lv_obj_set_style_bg_color(card, lv_color_hex(0x1C2028), 0);
+    lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(card, lv_color_hex(0x2563EB), LV_STATE_CHECKED);
+    lv_obj_set_style_bg_color(card, lv_color_hex(0x2A303B), LV_STATE_FOCUS_KEY);
+    lv_obj_set_style_bg_color(card, lv_color_hex(0x2563EB), LV_STATE_CHECKED | LV_STATE_FOCUS_KEY);
+
+    lv_obj_t *icon = lv_label_create(card);
+    lv_obj_set_style_text_font(icon, lv_theme_moonlight_get_iconfont_large(card), 0);
+    lv_label_set_text_static(icon, symbol);
+    lv_obj_align(icon, LV_ALIGN_TOP_LEFT, 0, 0);
+
+    lv_obj_t *text = lv_label_create(card);
+    lv_obj_set_width(text, LV_PCT(100));
+    lv_obj_set_style_text_font(text, lv_theme_get_font_small(card), 0);
+    lv_label_set_long_mode(text, LV_LABEL_LONG_DOT);
+    lv_label_set_text(text, label);
+    lv_obj_align(text, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+
+    lv_obj_t *cap = button_hint_cap(card, button);
+    lv_obj_align(cap, LV_ALIGN_TOP_RIGHT, 0, 0);
+    return card;
+}
+
+static lv_obj_t *dock_row_btn(lv_obj_t *parent, streaming_controller_t *controller, const char *symbol,
+                              const char *label) {
+    lv_obj_t *btn = lv_btn_create(parent);
+    dock_take_focus(btn, controller);
+    dock_focus_style(btn);
+    lv_obj_set_size(btn, LV_PCT(100), LV_DPX(52));
+    lv_obj_set_style_radius(btn, LV_DPX(12), 0);
+    lv_obj_set_style_pad_hor(btn, LV_DPX(12), 0);
+    lv_obj_set_style_pad_gap(btn, LV_DPX(10), 0);
+    lv_obj_set_style_bg_color(btn, lv_color_hex(0x1C2028), 0);
+    lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(btn, lv_color_hex(0x2A303B), LV_STATE_FOCUS_KEY);
+    lv_obj_set_flex_flow(btn, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(btn, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+
+    lv_obj_t *icon = lv_label_create(btn);
+    lv_obj_set_style_text_font(icon, lv_theme_moonlight_get_iconfont_normal(btn), 0);
+    lv_label_set_text_static(icon, symbol);
+
+    lv_obj_t *text = lv_label_create(btn);
+    lv_obj_set_flex_grow(text, 1);
+    lv_obj_set_style_text_font(text, lv_theme_get_font_normal(btn), 0);
+    lv_label_set_long_mode(text, LV_LABEL_LONG_DOT);
+    lv_label_set_text(text, label);
+
+    lv_obj_t *chev = lv_label_create(btn);
+    lv_obj_set_style_text_font(chev, lv_theme_moonlight_get_iconfont_normal(btn), 0);
+    lv_obj_set_style_text_color(chev, lv_color_hex(0x9CA3AF), 0);
+    lv_label_set_text_static(chev, MAT_SYMBOL_CHEVRON_RIGHT);
+    return btn;
+}
+
+static lv_obj_t *dock_pill(lv_obj_t *parent, streaming_controller_t *controller, const char *symbol,
+                           const char *label, lv_color_t color) {
+    lv_obj_t *btn = lv_btn_create(parent);
+    dock_take_focus(btn, controller);
+    dock_focus_style(btn);
+    lv_obj_set_height(btn, LV_DPX(48));
+    lv_obj_set_flex_grow(btn, 1);
+    lv_obj_set_style_radius(btn, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_pad_hor(btn, LV_DPX(10), 0);
+    lv_obj_set_style_pad_gap(btn, LV_DPX(6), 0);
+    lv_obj_set_style_bg_color(btn, color, 0);
+    lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_color(btn, lv_color_white(), 0);
+    lv_obj_set_flex_flow(btn, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(btn, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+
+    lv_obj_t *icon = lv_label_create(btn);
+    lv_obj_set_style_text_font(icon, lv_theme_moonlight_get_iconfont_small(btn), 0);
+    lv_label_set_text_static(icon, symbol);
+
+    lv_obj_t *text = lv_label_create(btn);
+    lv_obj_set_style_text_font(text, lv_theme_get_font_small(btn), 0);
+    lv_label_set_text(text, label);
+    return btn;
+}
+
+lv_obj_t *streaming_shortcut_item(lv_obj_t *list, const char *name, const char *chord, bool custom) {
+    lv_obj_t *btn = lv_btn_create(list);
+    if (lv_obj_get_group(btn) != NULL) {
+        lv_group_remove_obj(btn);
+    }
+    dock_focus_style(btn);
+    lv_obj_set_size(btn, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_style_radius(btn, LV_DPX(10), 0);
+    lv_obj_set_style_pad_hor(btn, LV_DPX(12), 0);
+    lv_obj_set_style_pad_ver(btn, LV_DPX(8), 0);
+    lv_obj_set_style_pad_gap(btn, LV_DPX(2), 0);
+    lv_obj_set_style_bg_color(btn, lv_color_hex(0x1C2028), 0);
+    lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(btn, lv_color_hex(0x2A303B), LV_STATE_FOCUS_KEY);
+    lv_obj_set_flex_flow(btn, LV_FLEX_FLOW_COLUMN);
+
+    lv_obj_t *title = lv_label_create(btn);
+    lv_obj_set_width(title, LV_PCT(100));
+    lv_obj_set_style_text_font(title, lv_theme_get_font_normal(btn), 0);
+    lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
+    lv_label_set_text(title, name);
+
+    if (chord != NULL) {
+        lv_obj_t *keys = lv_label_create(btn);
+        lv_obj_set_width(keys, LV_PCT(100));
+        lv_obj_set_style_text_font(keys, lv_theme_get_font_small(btn), 0);
+        lv_obj_set_style_text_color(keys, lv_color_hex(custom ? 0xF2C318 : 0x9CA3AF), 0);
+        lv_label_set_long_mode(keys, LV_LABEL_LONG_DOT);
+        lv_label_set_text(keys, chord);
+    }
+    return btn;
+}
+
+static void dock_hint_bar_wrap(lv_obj_t *bar) {
+    lv_obj_set_width(bar, LV_PCT(100));
+    lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW_WRAP);
+    lv_obj_set_style_pad_row(bar, LV_DPX(6), 0);
+    lv_obj_set_style_pad_top(bar, LV_DPX(6), 0);
 }

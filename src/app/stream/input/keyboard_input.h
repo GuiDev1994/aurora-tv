@@ -36,3 +36,6 @@ void keyboard_input_release_toggles(stream_input_t *input, keyboard_modifier_sta
 /** Send an ordered combo; always force-releases modifiers afterward. */
 void keyboard_input_send_combo(stream_input_t *input, const keyboard_combo_step_t *steps, size_t count,
                              bool syskey_capture);
+
+/** Press keys in order (modifiers first), then release them in reverse: a custom or built-in shortcut. */
+void keyboard_input_send_shortcut(stream_input_t *input, const short *keys, int count);

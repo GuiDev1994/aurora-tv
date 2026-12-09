@@ -22,6 +22,7 @@
 
 #include <stdbool.h>
 #include "ss4s/video.h"
+#include "util/shortcuts.h"
 
 typedef struct window_state_t {
     int x, y, w, h;
@@ -147,6 +148,9 @@ typedef struct app_settings_t {
     bool game_mode;
     /** Home screen game grid rows (LAUNCHER_GRID_ROWS_MIN..MAX). Fewer rows mean larger covers. */
     int launcher_grid_rows;
+    /** Stream menu shortcuts of the user's own, kept in the [shortcuts] section. */
+    shortcut_t custom_shortcuts[SHORTCUTS_CUSTOM_MAX];
+    int custom_shortcuts_count;
     char *conf_dir;
     char *ini_path;
     char *condb_path;

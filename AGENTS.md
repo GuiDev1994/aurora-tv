@@ -101,6 +101,22 @@ Cross-cutting mechanics worth knowing before touching anything:
   `false` globally again. The stream also takes no `SDL_SetWindowKeyboardGrab` on webOS (it
   becomes a `zwp_keyboard_shortcuts_inhibitor`); Home/Back/Exit/super come through the
   access-policy hints in `app_init`.
+- **Stream menu dock** (`streaming/streaming.view.c`): a panel on the right edge over the
+  full-size video (the video no longer shrinks; `streaming_enter_overlay` is unused by it).
+  Cards answer to quick buttons while it is open — Y keyboard, X mouse, LB shortcuts, RB pin
+  stats — and the remote's colour keys still hit Quit / Mouse / Disconnect / Keyboard through
+  `button_points`. Settings open from it as the same card the launcher uses
+  (`settings_open_args_t.overlay`, `controller->embedded`), on `lv_layer_top()`; the dock keeps
+  `overlay_showing` true meanwhile so the host gets no input.
+- **Gamepad keys in the UI** (`lvgl/input/lv_drv_sdl_key.c`, `ui/common/button_hint.h`): A ENTER,
+  B ESC, X `LV_KEY_DEL`, Y `LV_KEY_BACKSPACE`, LB `LV_KEY_HOME`, RB `LV_KEY_END` (`UI_KEY_*`).
+  `button_hint_cap`/`button_hint_bar_*` draw the Xbox caps and follow "Swap ABXY". Y on a game
+  opens its options menu.
+- **Shortcuts** (`util/shortcuts.c`, `streaming/shortcut_editor.c`): built-in Windows shortcuts
+  plus up to 16 custom ones, each its own key in an `[shortcuts]` section of `aurora.ini`
+  (`shortcutN = Name|CTRL+SHIFT+ESC`; one key per shortcut because inih caps line length). They
+  are managed only from the stream menu, so there is no settings pane for them.
+  `keyboard_input_send_shortcut` presses in order and releases in reverse.
 - **Game grid** (`launcher/apps.controller.c`): `lv_gridview` cannot change its column count
   in place (`clear_rows()` skips the last row and the focused item), and `appitem_view()`
   sizes tiles only once. So when the "Game grid" setting (`launcher_grid_rows`) changes,

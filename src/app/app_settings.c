@@ -198,6 +198,7 @@ void settings_initialize(app_settings_t *config, char *conf_dir) {
     config->abr_mode = 0;
     config->game_mode = true;
     config->launcher_grid_rows = LAUNCHER_GRID_ROWS_DEFAULT;
+    config->custom_shortcuts_count = 0;
 #if defined(TARGET_WEBOS)
     /* Home/Win need KEYS_HOME; default capture on so Meta reaches the host too. */
     config->syskey_capture = true;
@@ -313,6 +314,16 @@ bool settings_save(app_settings_t *config) {
         ini_write_string(fp, "device", config->audio_device);
     }
     ini_write_string(fp, "surround", serialize_audio_config(config->stream.audioConfiguration));
+
+    if (config->custom_shortcuts_count > 0) {
+        ini_write_section(fp, "shortcuts");
+        for (int i = 0; i < config->custom_shortcuts_count; i++) {
+            char key[16], value[SHORTCUT_NAME_MAX + 64];
+            snprintf(key, sizeof(key), "shortcut%d", i);
+            shortcut_format(&config->custom_shortcuts[i], value, sizeof(value));
+            ini_write_string(fp, key, value);
+        }
+    }
 
     if (!config->fullscreen) {
         ini_write_section(fp, "window");
@@ -607,6 +618,13 @@ static int settings_parse(app_settings_t *config, const char *section, const cha
         if (config->launcher_grid_rows < LAUNCHER_GRID_ROWS_MIN ||
             config->launcher_grid_rows > LAUNCHER_GRID_ROWS_MAX) {
             config->launcher_grid_rows = LAUNCHER_GRID_ROWS_DEFAULT;
+        }
+    } else if (strcmp(section, "shortcuts") == 0 && strncmp(name, "shortcut", 8) == 0) {
+        if (config->custom_shortcuts_count < SHORTCUTS_CUSTOM_MAX &&
+            shortcut_parse(&config->custom_shortcuts[config->custom_shortcuts_count], value)) {
+            config->custom_shortcuts_count++;
+        } else {
+            commons_log_warn("Settings", "Ignoring shortcut %s = %s", name, value);
         }
     } else if (INI_FULL_MATCH("window", "x")) {
         set_int(&config->window_state.x, value);
