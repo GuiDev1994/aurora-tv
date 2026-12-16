@@ -12,7 +12,7 @@
 #include "lvgl/input/lv_drv_sdl_key.h"
 
 #if TARGET_WEBOS
-#include "platform/webos/dualsense_usb.h"
+#include "platform/webos/dualsense_hid.h"
 #endif
 
 typedef struct app_t app_t;
@@ -52,8 +52,13 @@ typedef struct app_gamepad_state_t {
     uint8_t lastBatteryState;
     uint8_t lastBatteryPercentage;
 #if TARGET_WEBOS
-    /** Wired DualSense hidraw feedback; NULL when BT or open failed. */
-    dualsense_usb_t *ds_usb;
+    /** DualSense hidraw feedback (USB or Bluetooth); NULL when no node opened. */
+    dualsense_hid_t *ds_hid;
+    /** Plays Vibepollo waveform haptics (and speaker audio) on its sound card or Bluetooth reports. */
+    bool ds_audio;
+    /** Last rumble the host asked for, held back while waveform haptics own the actuators. */
+    unsigned short rumble_low, rumble_high;
+    bool rumble_held;
 #endif
 } app_gamepad_state_t;
 

@@ -7,6 +7,9 @@
 #include "input/input_gamepad.h"
 #include "app.h"
 #include "stream/session_priv.h"
+#if TARGET_WEBOS
+#include "platform/webos/dualsense_audio.h"
+#endif
 
 static session_t *current_session = NULL;
 
@@ -110,6 +113,29 @@ static void connection_set_mic_led(uint16_t controllerNumber, uint8_t ledState) 
     app_input_gamepad_set_mic_led(&current_session->app->input, controllerNumber, ledState);
 }
 
+#if TARGET_WEBOS
+/* Control receive thread, every 5 ms per pad: only copies into the pad's queue. */
+static void connection_controller_haptics(uint16_t controllerNumber, uint32_t sequence, const uint8_t *pcm,
+                                          uint16_t frames) {
+    dualsense_audio_push_haptics(controllerNumber, sequence, pcm, frames);
+}
+
+static void connection_controller_speaker(uint16_t controllerNumber, uint64_t speakerOwner, uint32_t generation,
+                                          uint32_t sequence, uint64_t samplePosition, uint16_t flags,
+                                          const uint8_t *pcm, uint16_t frames) {
+    (void) samplePosition;
+    dualsense_audio_push_speaker(controllerNumber, speakerOwner, generation, sequence, flags, pcm, frames);
+}
+#endif
+
+ConnListenerControllerSpeakerPcm session_connection_speaker_callback(void) {
+#if TARGET_WEBOS
+    return app_configuration->dualsense_audio ? connection_controller_speaker : NULL;
+#else
+    return NULL;
+#endif
+}
+
 static void connection_set_hdr(bool hdrEnabled) {
     if (!current_session) {
         return;
@@ -139,6 +165,10 @@ CONNECTION_LISTENER_CALLBACKS connection_callbacks = {
 
 CONNECTION_LISTENER_CALLBACKS *session_connection_callbacks_prepare(session_t *session) {
     current_session = session;
+#if TARGET_WEBOS
+    /* Advertised to the host (session feature 0x04); each pad still opts in on arrival. */
+    connection_callbacks.controllerHaptics = app_configuration->dualsense_audio ? connection_controller_haptics : NULL;
+#endif
     return &connection_callbacks;
 }
 

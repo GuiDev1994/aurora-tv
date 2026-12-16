@@ -182,6 +182,7 @@ void settings_initialize(app_settings_t *config, char *conf_dir) {
     config->force_10bit = false;
     config->force_full_color_range = false;
     config->report_gamepad_battery = true;
+    config->dualsense_audio = true;
     config->hevc = true;
     config->av1 = false;
     config->hevc_sliced_frames = false;
@@ -287,6 +288,7 @@ bool settings_save(app_settings_t *config) {
     ini_write_bool(fp, "home_key_to_host", config->home_key_to_host);
     ini_write_bool(fp, "block_tv_app_keys", config->block_tv_app_keys);
     ini_write_bool(fp, "report_gamepad_battery", config->report_gamepad_battery);
+    ini_write_bool(fp, "dualsense_audio", config->dualsense_audio);
 
     ini_write_section(fp, "video");
     ini_write_string(fp, "decoder", config->decoder);
@@ -575,6 +577,8 @@ static int settings_parse(app_settings_t *config, const char *section, const cha
         }
     } else if (INI_NAME_MATCH("swap_abxy")) {
         config->swap_abxy = INI_IS_TRUE(value);
+    } else if (INI_NAME_MATCH("dualsense_audio")) {
+        config->dualsense_audio = INI_IS_TRUE(value);
     } else if (INI_NAME_MATCH("report_gamepad_battery")) {
         config->report_gamepad_battery = INI_IS_TRUE(value);
     } else if (INI_NAME_MATCH("syskey_capture")) {

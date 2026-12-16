@@ -31,7 +31,7 @@
 
 #if TARGET_WEBOS
 /* Installer greps this string out of the ELF. */
-static const char aurora_build_tag[] __attribute__((used)) = "aurora-v1.4.0";
+static const char aurora_build_tag[] __attribute__((used)) = "aurora-v1.5.0";
 #endif
 
 /* Rubylight 3.0+ (bandwidthProbeVersion) keeps why it refused this device's stream in the handshake. */
@@ -189,9 +189,10 @@ int session_worker(session_t *session) {
     }
 
     session_audio_prepare_callbacks();
-    int startResult = LiStartConnection(&server->serverInfo, &session->config.stream,
-                                        session_connection_callbacks_prepare(session),
-                                        &ss4s_dec_callbacks, &ss4s_aud_callbacks, session, 0, session, 0);
+    int startResult = LiStartConnectionWithSpeakerPcm(&server->serverInfo, &session->config.stream,
+                                                      session_connection_callbacks_prepare(session),
+                                                      &ss4s_dec_callbacks, &ss4s_aud_callbacks, session, 0,
+                                                      session, 0, session_connection_speaker_callback());
     if (startResult != 0) {
         session_set_state(session, STREAMING_ERROR);
         switch (startResult) {

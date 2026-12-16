@@ -1033,3 +1033,13 @@ msgstr "Excluir o atalho \"%s\"?"
 
 msgid "Game options"
 msgstr "Opções do jogo"
+
+msgid "DualSense haptics and speaker"
+msgstr "Vibração háptica e alto-falante do DualSense"
+
+msgid ""
+"Waveform haptics and controller speaker audio from Vibepollo, for a DualSense "
+"on a USB cable or Bluetooth. Reconnect the controller after changing this."
+msgstr ""
+"Vibração háptica por forma de onda e áudio do alto-falante do controle vindos do Vibepollo, "
+"para um DualSense no cabo USB ou por Bluetooth. Reconecte o controle depois de mudar isto."

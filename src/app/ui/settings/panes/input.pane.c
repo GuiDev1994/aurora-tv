@@ -134,6 +134,12 @@ static lv_obj_t *create_obj(lv_fragment_t *self, lv_obj_t *container) {
 
     pref_header(view, locstr("Controller"));
     pref_checkbox(view, locstr("Report battery to host"), &app_configuration->report_gamepad_battery, false);
+#if TARGET_WEBOS
+    pref_checkbox(view, locstr("DualSense haptics and speaker"), &app_configuration->dualsense_audio, false);
+    pref_desc_label(view, locstr("Waveform haptics and controller speaker audio from Vibepollo, for a DualSense "
+                                 "on a USB cable or Bluetooth. Reconnect the controller after changing this."),
+                    false);
+#endif
 
     pref_header(view, locstr("Gamepad test"));
     pane->gamepad_report_label = pref_desc_label(view, NULL, false);

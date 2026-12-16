@@ -27,6 +27,9 @@ short app_input_gamepads_mask(app_input_t *input);
 void app_input_gamepad_rumble(app_input_t *input, unsigned short controllerNumber, unsigned short lowFreqMotor,
                               unsigned short highFreqMotor);
 
+/** Holds or restores host rumble while Vibepollo waveform haptics play (main thread). */
+void app_input_gamepad_haptics_tick(app_input_t *input);
+
 void app_input_gamepad_rumble_triggers(app_input_t *input, unsigned short controllerNumber, unsigned short leftTrigger,
                                        unsigned short rightTrigger);
 
