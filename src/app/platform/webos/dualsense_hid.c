@@ -1,9 +1,11 @@
-#include "dualsense_usb.h"
+#include "dualsense_hid.h"
 
+#include "ds5_hidfd.h"
 #include "logging.h"
 
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -20,13 +22,18 @@
 #define DS_PID_DS5 0x0ce6u
 #define DS_PID_EDGE 0x0df2u
 #define BUS_USB 0x03u
+#define BUS_BLUETOOTH 0x05u
 
 /* Hardcode ioctl numbers — webOS NDK may lack linux/hidraw.h. */
 #define HIDIOCGRAWINFO ((2U << 30) | (8U << 16) | ((unsigned) ('H') << 8) | 0x03U)
 #define HIDIOCGRAWUNIQ(len) ((2U << 30) | ((unsigned) (len) << 16) | ((unsigned) ('H') << 8) | 0x08U)
 
 #define DS_USB_REPORT_LEN 63
-#define DS_COMMON_OFF 1
+/* Bluetooth 0x31: id, seq/tag, tag 0x10, 47 common bytes, 24 reserved, CRC32. */
+#define DS_BT_REPORT_LEN 78
+#define DS_BT_COMMON_OFF 3
+#define DS_BT_OUTPUT_TAG 0x10u
+#define DS_USB_COMMON_OFF 1
 #define DS_COMMON_LEN 47
 #define DS_EFFECT_LEN 11
 
@@ -42,7 +49,7 @@
 #define OFF_PLAYER_LEDS 43
 #define OFF_LIGHTBAR_RED 44
 
-#define MAX_HIDRAW_NODES 10
+#define MAX_HIDRAW_NODES 16
 
 struct hidraw_devinfo {
     uint32_t bustype;
@@ -50,9 +57,11 @@ struct hidraw_devinfo {
     int16_t product;
 };
 
-struct dualsense_usb_t {
+struct dualsense_hid_t {
     int fd;
     char path[32];
+    bool bluetooth;
+    uint8_t bt_seq;
     bool triggers_owned;
     bool lightbar_owned;
     bool player_led_owned;
@@ -64,6 +73,25 @@ struct dualsense_usb_t {
     uint8_t mic_led;
     bool write_fail_logged;
 };
+
+uint32_t dualsense_bt_crc32(const uint8_t *report, size_t len) {
+    /* CRC32 of the 0xA2 (HID output) prefix byte followed by the report. */
+    uint32_t crc = ~UINT32_C(0xEADA2D49);
+    for (size_t i = 0; i < len; i++) {
+        crc ^= report[i];
+        for (unsigned bit = 0; bit < 8; bit++) {
+            crc = (crc >> 1) ^ (UINT32_C(0xEDB88320) & (0u - (crc & 1u)));
+        }
+    }
+    return ~crc;
+}
+
+void dualsense_bt_seal(uint8_t *report, size_t len) {
+    uint32_t crc = dualsense_bt_crc32(report, len - 4);
+    for (unsigned i = 0; i < 4; i++) {
+        report[len - 4 + i] = (uint8_t) (crc >> (8 * i));
+    }
+}
 
 static void normalize_mac(char *dst, size_t dst_len, const char *src) {
     size_t o = 0;
@@ -96,26 +124,33 @@ static bool hidraw_read_uniq(int fd, char *out, size_t out_len) {
     return out[0] != '\0';
 }
 
-static bool hidraw_is_wired_dualsense(int fd) {
+/* Returns the bus (USB or Bluetooth) of a DualSense node, 0 for anything else. */
+static uint32_t hidraw_dualsense_bus(int fd) {
     struct hidraw_devinfo info;
     memset(&info, 0, sizeof(info));
     if (ioctl(fd, HIDIOCGRAWINFO, &info) < 0) {
-        return false;
-    }
-    if (info.bustype != BUS_USB) {
-        return false;
+        return 0;
     }
     uint16_t vendor = (uint16_t) info.vendor;
     uint16_t product = (uint16_t) info.product;
-    return vendor == DS_VENDOR && (product == DS_PID_DS5 || product == DS_PID_EDGE);
+    if (vendor != DS_VENDOR || (product != DS_PID_DS5 && product != DS_PID_EDGE)) {
+        return 0;
+    }
+    return info.bustype == BUS_USB || info.bustype == BUS_BLUETOOTH ? info.bustype : 0;
 }
 
-static int open_wired_node(const char *path) {
-    int fd = open(path, O_RDWR | O_NONBLOCK);
+static int open_dualsense_node(const char *path, uint32_t *bus) {
+    int fd = open(path, O_RDWR | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0 && (errno == ENOENT || errno == EACCES || errno == EPERM)) {
+        /* The jail's /dev is a snapshot: a pad paired later may have no node in it.
+         * A root ds5_txd broker (webos-ds5-raw-acl) can hand over the real one. */
+        fd = ds5_hidfd_request(path);
+    }
     if (fd < 0) {
         return -1;
     }
-    if (!hidraw_is_wired_dualsense(fd)) {
+    *bus = hidraw_dualsense_bus(fd);
+    if (*bus == 0) {
         close(fd);
         return -1;
     }
@@ -129,7 +164,7 @@ static bool serials_match(const char *a, const char *b) {
     return na[0] != '\0' && strcmp(na, nb) == 0;
 }
 
-static void fill_common(uint8_t *c, const dualsense_usb_t *ds) {
+static void fill_common(uint8_t *c, const dualsense_hid_t *ds) {
     memset(c, 0, DS_COMMON_LEN);
     if (ds->triggers_owned) {
         c[0] = (uint8_t) (FLAG0_RIGHT_TRIGGER | FLAG0_LEFT_TRIGGER);
@@ -152,16 +187,40 @@ static void fill_common(uint8_t *c, const dualsense_usb_t *ds) {
     }
 }
 
-static bool flush_report(dualsense_usb_t *ds) {
-    uint8_t report[DS_USB_REPORT_LEN];
-    memset(report, 0, sizeof(report));
-    report[0] = 0x02;
-    fill_common(report + DS_COMMON_OFF, ds);
+static ssize_t write_report(int fd, const uint8_t *report, size_t len) {
+    ssize_t n = write(fd, report, len);
+    if (n < 0 && errno == EAGAIN) {
+        /* webOS sends Bluetooth HID output one report at a time; wait briefly once. */
+        struct pollfd p = {.fd = fd, .events = POLLOUT};
+        if (poll(&p, 1, 20) > 0) {
+            n = write(fd, report, len);
+        }
+    }
+    return n;
+}
 
-    ssize_t n = write(ds->fd, report, sizeof(report));
-    if (n != (ssize_t) sizeof(report)) {
+static bool flush_report(dualsense_hid_t *ds) {
+    uint8_t report[DS_BT_REPORT_LEN];
+    size_t len;
+    memset(report, 0, sizeof(report));
+    if (ds->bluetooth) {
+        len = DS_BT_REPORT_LEN;
+        report[0] = 0x31;
+        report[1] = (uint8_t) (ds->bt_seq << 4);
+        ds->bt_seq = (uint8_t) ((ds->bt_seq + 1) & 0x0F);
+        report[2] = DS_BT_OUTPUT_TAG;
+        fill_common(report + DS_BT_COMMON_OFF, ds);
+        dualsense_bt_seal(report, len);
+    } else {
+        len = DS_USB_REPORT_LEN;
+        report[0] = 0x02;
+        fill_common(report + DS_USB_COMMON_OFF, ds);
+    }
+
+    ssize_t n = write_report(ds->fd, report, len);
+    if (n != (ssize_t) len) {
         if (!ds->write_fail_logged) {
-            commons_log_warn("Input", "DualSense USB write to %s failed: %s (further errors quiet)",
+            commons_log_warn("Input", "DualSense write to %s failed: %s (further errors quiet)",
                              ds->path, n < 0 ? strerror(errno) : "short write");
             ds->write_fail_logged = true;
         }
@@ -171,7 +230,7 @@ static bool flush_report(dualsense_usb_t *ds) {
     return true;
 }
 
-dualsense_usb_t *dualsense_usb_open(SDL_GameController *controller) {
+dualsense_hid_t *dualsense_hid_open(SDL_GameController *controller) {
     if (controller == NULL) {
         return NULL;
     }
@@ -190,12 +249,13 @@ dualsense_usb_t *dualsense_usb_open(SDL_GameController *controller) {
 #endif
 
     int fd = -1;
+    uint32_t bus = 0;
     char path[32] = {0};
 
 #if SDL_VERSION_ATLEAST(2, 0, 18)
     const char *sdl_path = SDL_GameControllerPath(controller);
     if (sdl_path != NULL && strncmp(sdl_path, "/dev/hidraw", 11) == 0) {
-        fd = open_wired_node(sdl_path);
+        fd = open_dualsense_node(sdl_path, &bus);
         if (fd >= 0) {
             snprintf(path, sizeof(path), "%s", sdl_path);
         }
@@ -204,11 +264,13 @@ dualsense_usb_t *dualsense_usb_open(SDL_GameController *controller) {
 
     if (fd < 0) {
         int fallback_fd = -1;
+        uint32_t fallback_bus = 0;
         char fallback_path[32] = {0};
         for (int i = 0; i < MAX_HIDRAW_NODES; i++) {
             char candidate[32];
+            uint32_t try_bus = 0;
             snprintf(candidate, sizeof(candidate), "/dev/hidraw%d", i);
-            int try_fd = open_wired_node(candidate);
+            int try_fd = open_dualsense_node(candidate, &try_bus);
             if (try_fd < 0) {
                 continue;
             }
@@ -216,6 +278,7 @@ dualsense_usb_t *dualsense_usb_open(SDL_GameController *controller) {
                 char uniq[32];
                 if (hidraw_read_uniq(try_fd, uniq, sizeof(uniq)) && serials_match(uniq, serial)) {
                     fd = try_fd;
+                    bus = try_bus;
                     snprintf(path, sizeof(path), "%s", candidate);
                     if (fallback_fd >= 0) {
                         close(fallback_fd);
@@ -225,6 +288,7 @@ dualsense_usb_t *dualsense_usb_open(SDL_GameController *controller) {
                 }
                 if (fallback_fd < 0) {
                     fallback_fd = try_fd;
+                    fallback_bus = try_bus;
                     snprintf(fallback_path, sizeof(fallback_path), "%s", candidate);
                 } else {
                     close(try_fd);
@@ -232,11 +296,13 @@ dualsense_usb_t *dualsense_usb_open(SDL_GameController *controller) {
                 continue;
             }
             fd = try_fd;
+            bus = try_bus;
             snprintf(path, sizeof(path), "%s", candidate);
             break;
         }
         if (fd < 0 && fallback_fd >= 0) {
             fd = fallback_fd;
+            bus = fallback_bus;
             snprintf(path, sizeof(path), "%s", fallback_path);
         } else if (fallback_fd >= 0) {
             close(fallback_fd);
@@ -244,22 +310,35 @@ dualsense_usb_t *dualsense_usb_open(SDL_GameController *controller) {
     }
 
     if (fd < 0) {
-        commons_log_info("Input", "DualSense USB hidraw unavailable (Bluetooth or no node)");
+        commons_log_info("Input", "DualSense hidraw unavailable (no node in the app jail)");
         return NULL;
     }
 
-    dualsense_usb_t *ds = calloc(1, sizeof(*ds));
+    dualsense_hid_t *ds = calloc(1, sizeof(*ds));
     if (ds == NULL) {
         close(fd);
         return NULL;
     }
     ds->fd = fd;
+    ds->bluetooth = bus == BUS_BLUETOOTH;
     snprintf(ds->path, sizeof(ds->path), "%s", path);
-    commons_log_info("Input", "DualSense USB feedback on %s", ds->path);
+    commons_log_info("Input", "DualSense %s feedback on %s", ds->bluetooth ? "Bluetooth" : "USB", ds->path);
     return ds;
 }
 
-void dualsense_usb_close(dualsense_usb_t *ds) {
+const char *dualsense_hid_path(const dualsense_hid_t *ds) {
+    return ds != NULL ? ds->path : NULL;
+}
+
+bool dualsense_hid_is_bluetooth(const dualsense_hid_t *ds) {
+    return ds != NULL && ds->bluetooth;
+}
+
+int dualsense_hid_dup_fd(const dualsense_hid_t *ds) {
+    return ds != NULL ? fcntl(ds->fd, F_DUPFD_CLOEXEC, 0) : -1;
+}
+
+void dualsense_hid_close(dualsense_hid_t *ds) {
     if (ds == NULL) {
         return;
     }
@@ -272,7 +351,7 @@ void dualsense_usb_close(dualsense_usb_t *ds) {
     free(ds);
 }
 
-bool dualsense_usb_set_adaptive_triggers(dualsense_usb_t *ds, uint8_t eventFlags,
+bool dualsense_hid_set_adaptive_triggers(dualsense_hid_t *ds, uint8_t eventFlags,
                                          uint8_t typeLeft, uint8_t typeRight,
                                          const uint8_t *left, const uint8_t *right) {
     if (ds == NULL) {
@@ -294,7 +373,7 @@ bool dualsense_usb_set_adaptive_triggers(dualsense_usb_t *ds, uint8_t eventFlags
     return flush_report(ds);
 }
 
-bool dualsense_usb_set_lightbar(dualsense_usb_t *ds, uint8_t r, uint8_t g, uint8_t b) {
+bool dualsense_hid_set_lightbar(dualsense_hid_t *ds, uint8_t r, uint8_t g, uint8_t b) {
     if (ds == NULL) {
         return false;
     }
@@ -305,7 +384,7 @@ bool dualsense_usb_set_lightbar(dualsense_usb_t *ds, uint8_t r, uint8_t g, uint8
     return flush_report(ds);
 }
 
-bool dualsense_usb_set_player_led(dualsense_usb_t *ds, uint8_t ledValue) {
+bool dualsense_hid_set_player_led(dualsense_hid_t *ds, uint8_t ledValue) {
     if (ds == NULL) {
         return false;
     }
@@ -314,7 +393,7 @@ bool dualsense_usb_set_player_led(dualsense_usb_t *ds, uint8_t ledValue) {
     return flush_report(ds);
 }
 
-bool dualsense_usb_set_mic_led(dualsense_usb_t *ds, uint8_t ledState) {
+bool dualsense_hid_set_mic_led(dualsense_hid_t *ds, uint8_t ledState) {
     if (ds == NULL) {
         return false;
     }

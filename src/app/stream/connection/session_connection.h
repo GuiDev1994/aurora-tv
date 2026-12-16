@@ -11,4 +11,7 @@ typedef struct session_t session_t;
 
 CONNECTION_LISTENER_CALLBACKS *session_connection_callbacks_prepare(session_t *session);
 
+/** Vibepollo DualSense speaker callback for LiStartConnectionWithSpeakerPcm, or NULL. */
+ConnListenerControllerSpeakerPcm session_connection_speaker_callback(void);
+
 void session_connection_callbacks_reset(session_t *session);

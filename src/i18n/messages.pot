@@ -1108,3 +1108,13 @@ msgstr ""
 #: src/app/ui/streaming/streaming.view.c:223
 msgid "CPU / RAM"
 msgstr ""
+
+msgid "DualSense haptics and speaker"
+msgstr ""
+
+msgid ""
+"Waveform haptics and controller speaker audio from Vibepollo, for a DualSense "
+"on a USB cable or Bluetooth. Reconnect the controller after changing this."
+msgstr ""
+""
+""

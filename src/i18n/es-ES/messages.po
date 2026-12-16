@@ -1282,3 +1282,13 @@ msgstr "¿Eliminar el atajo «%s»?"
 
 msgid "Game options"
 msgstr "Opciones del juego"
+
+msgid "DualSense haptics and speaker"
+msgstr "Hápticos y altavoz del DualSense"
+
+msgid ""
+"Waveform haptics and controller speaker audio from Vibepollo, for a DualSense "
+"on a USB cable or Bluetooth. Reconnect the controller after changing this."
+msgstr ""
+"Respuesta háptica por forma de onda y audio del altavoz del mando desde Vibepollo, "
+"para un DualSense por cable USB o Bluetooth. Vuelva a conectar el mando tras cambiar esto."

@@ -11,6 +11,10 @@
 
 #include "logging.h"
 #include "app_input.h"
+#include "app.h"
+#if TARGET_WEBOS
+#include "platform/webos/dualsense_audio.h"
+#endif
 #if FEATURE_GAMEPAD_TOUCHPAD_GRAB
 #include "gamepad_touchpad.h"
 #endif
@@ -183,7 +187,13 @@ app_gamepad_state_t *app_input_gamepad_state_init(app_input_t *input, SDL_GameCo
     state->haptic_effect_id = -1;
 #endif
 #if TARGET_WEBOS
-    state->ds_usb = dualsense_usb_open(controller);
+    state->ds_hid = dualsense_hid_open(controller);
+    if (state->ds_hid != NULL && app_configuration->dualsense_audio) {
+        bool bt = dualsense_hid_is_bluetooth(state->ds_hid);
+        int bt_fd = bt ? dualsense_hid_dup_fd(state->ds_hid) : -1;
+        state->ds_audio = (!bt || bt_fd >= 0) &&
+                          dualsense_audio_attach(state->gs_id, dualsense_hid_path(state->ds_hid), bt_fd);
+    }
 #endif
     commons_log_info("Input", "Controller #%d (%s) connected", state->gs_id,
                      SDL_JoystickName(joystick));
@@ -199,8 +209,11 @@ app_gamepad_state_t *app_input_gamepad_state_init(app_input_t *input, SDL_GameCo
 
 void app_input_gamepad_state_deinit(app_gamepad_state_t *state) {
 #if TARGET_WEBOS
-    dualsense_usb_close(state->ds_usb);
-    state->ds_usb = NULL;
+    if (state->ds_audio) {
+        dualsense_audio_detach(state->gs_id);
+    }
+    dualsense_hid_close(state->ds_hid);
+    state->ds_hid = NULL;
 #endif
     short gsId = state->gs_id;
     SDL_JoystickGUID guid = state->guid;
@@ -260,6 +273,15 @@ void app_input_gamepad_rumble(app_input_t *input, unsigned short controller_id,
         return;
     }
 
+#if TARGET_WEBOS
+    state->rumble_low = low_freq_motor;
+    state->rumble_high = high_freq_motor;
+    if (state->ds_audio && dualsense_audio_haptics_active(state->gs_id)) {
+        /* Waveform haptics own the actuators; app_input_gamepad_haptics_tick() restores this. */
+        state->rumble_held = true;
+        return;
+    }
+#endif
 #if SDL_VERSION_ATLEAST(2, 0, 9)
     if (!state->rumble_requested) {
         state->rumble_requested = true;
@@ -301,6 +323,36 @@ void app_input_gamepad_rumble(app_input_t *input, unsigned short controller_id,
 #endif
 }
 
+
+void app_input_gamepad_haptics_tick(app_input_t *input) {
+#if TARGET_WEBOS
+    static Uint32 last_tick = 0;
+    Uint32 now = SDL_GetTicks();
+    if (now - last_tick < 20) {
+        return;
+    }
+    last_tick = now;
+    for (size_t i = 0; i < input->max_num_gamepads; i++) {
+        app_gamepad_state_t *state = &input->gamepads[i];
+        if (state->instance_id == -1 || state->controller == NULL || !state->ds_audio) {
+            continue;
+        }
+        bool active = dualsense_audio_haptics_active(state->gs_id);
+        if (active && !state->rumble_held && (state->rumble_low != 0 || state->rumble_high != 0)) {
+            /* Motors off: SDL's PS5 driver drops its "rumble emulation" bits at zero,
+             * which lets the audio actuators through. */
+            SDL_GameControllerRumble(state->controller, 0, 0, 0);
+            state->rumble_held = true;
+        } else if (!active && state->rumble_held) {
+            state->rumble_held = false;
+            SDL_GameControllerRumble(state->controller, state->rumble_low, state->rumble_high,
+                                     SDL_HAPTIC_INFINITY);
+        }
+    }
+#else
+    (void) input;
+#endif
+}
 
 void app_input_gamepad_rumble_triggers(app_input_t *input, unsigned short controllerNumber, unsigned short leftTrigger,
                                        unsigned short rightTrigger) {
@@ -360,7 +412,7 @@ void app_input_gamepad_set_controller_led(app_input_t *input, unsigned short con
         return;
     }
 #if TARGET_WEBOS
-    if (state->ds_usb != NULL && dualsense_usb_set_lightbar(state->ds_usb, r, g, b)) {
+    if (state->ds_hid != NULL && dualsense_hid_set_lightbar(state->ds_hid, r, g, b)) {
         return;
     }
 #endif
@@ -403,8 +455,8 @@ void app_input_gamepad_set_adaptive_triggers(app_input_t *input, unsigned short 
                                              uint8_t typeLeft, uint8_t typeRight, uint8_t *left, uint8_t *right) {
 #if TARGET_WEBOS
     app_gamepad_state_t *state = app_input_gamepad_state_by_gs_id(input, controllerNumber);
-    if (state != NULL && state->ds_usb != NULL &&
-        dualsense_usb_set_adaptive_triggers(state->ds_usb, eventFlags, typeLeft, typeRight, left, right)) {
+    if (state != NULL && state->ds_hid != NULL &&
+        dualsense_hid_set_adaptive_triggers(state->ds_hid, eventFlags, typeLeft, typeRight, left, right)) {
         return;
     }
 #endif
@@ -438,7 +490,7 @@ void app_input_gamepad_set_adaptive_triggers(app_input_t *input, unsigned short 
 void app_input_gamepad_set_player_led(app_input_t *input, unsigned short controllerNumber, uint8_t ledValue) {
 #if TARGET_WEBOS
     app_gamepad_state_t *state = app_input_gamepad_state_by_gs_id(input, controllerNumber);
-    if (state != NULL && state->ds_usb != NULL && dualsense_usb_set_player_led(state->ds_usb, ledValue)) {
+    if (state != NULL && state->ds_hid != NULL && dualsense_hid_set_player_led(state->ds_hid, ledValue)) {
         return;
     }
 #endif
@@ -449,7 +501,7 @@ void app_input_gamepad_set_player_led(app_input_t *input, unsigned short control
 void app_input_gamepad_set_mic_led(app_input_t *input, unsigned short controllerNumber, uint8_t ledState) {
 #if TARGET_WEBOS
     app_gamepad_state_t *state = app_input_gamepad_state_by_gs_id(input, controllerNumber);
-    if (state != NULL && state->ds_usb != NULL && dualsense_usb_set_mic_led(state->ds_usb, ledState)) {
+    if (state != NULL && state->ds_hid != NULL && dualsense_hid_set_mic_led(state->ds_hid, ledState)) {
         return;
     }
 #endif
