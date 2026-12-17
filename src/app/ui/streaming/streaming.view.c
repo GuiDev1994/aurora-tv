@@ -169,6 +169,35 @@ lv_obj_t *streaming_scene_create(lv_fragment_t *self, lv_obj_t *parent) {
     button_hint_bar_add(sc_hints, UI_BUTTON_Y, locstr("Delete"));
     button_hint_bar_add(sc_hints, UI_BUTTON_B, locstr("Back"));
 
+    /* Quick settings page: rows filled by the controller each time it opens. */
+    lv_obj_t *quick_page = dock_page(dock);
+    controller->page_quick = quick_page;
+    lv_obj_add_flag(quick_page, LV_OBJ_FLAG_HIDDEN);
+
+    lv_obj_t *quick_title = lv_label_create(quick_page);
+    lv_obj_set_style_text_font(quick_title, lv_theme_get_font_large(quick_page), 0);
+    lv_label_set_text(quick_title, locstr("Settings"));
+
+    lv_obj_t *quick_list = lv_obj_create(quick_page);
+    lv_obj_remove_style_all(quick_list);
+    lv_obj_set_width(quick_list, LV_PCT(100));
+    lv_obj_set_flex_grow(quick_list, 1);
+    lv_obj_set_flex_flow(quick_list, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_gap(quick_list, LV_DPX(6), 0);
+    lv_obj_set_style_pad_all(quick_list, LV_DPX(4), 0);
+    lv_obj_set_scroll_dir(quick_list, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(quick_list, LV_SCROLLBAR_MODE_OFF);
+    controller->quick_list = quick_list;
+
+    lv_obj_t *quick_hints = button_hint_bar_create(quick_page);
+    dock_hint_bar_wrap(quick_hints);
+    button_hint_bar_add(quick_hints, UI_BUTTON_A, locstr("Change"));
+    button_hint_bar_add(quick_hints, UI_BUTTON_B, locstr("Back"));
+    lv_obj_t *quick_arrows = lv_label_create(quick_hints);
+    lv_obj_set_style_text_font(quick_arrows, lv_theme_get_font_small(quick_hints), 0);
+    lv_obj_set_style_text_color(quick_arrows, lv_color_hex(0x9CA3AF), 0);
+    lv_label_set_text(quick_arrows, locstr("Left/Right: adjust"));
+
     streaming_stats_create(controller, overlay);
 
     lv_obj_add_flag(overlay, LV_OBJ_FLAG_HIDDEN);

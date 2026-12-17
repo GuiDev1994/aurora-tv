@@ -25,6 +25,10 @@ typedef struct {
     lv_obj_t *shortcuts_btn, *stats_btn, *settings_btn;
     lv_obj_t *shortcuts_list;
     lv_group_t *shortcuts_group;
+    /* Quick settings page (the dock's Settings row): its own group, like the shortcuts page. */
+    lv_obj_t *page_quick, *quick_list;
+    lv_group_t *quick_group;
+    bool quick_dirty;
     lv_fragment_t *settings_fragment;
     char app_name[64];
     lv_obj_t *stats;

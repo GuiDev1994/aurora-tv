@@ -106,6 +106,9 @@ void stream_input_handle_text(stream_input_t *input, const SDL_TextInputEvent *e
 /** Send a keyboard event directly to the host (for soft keyboard). Bypasses SDL. */
 void stream_input_send_key_event(stream_input_t *input, short keyCode, bool keyDown, char modifiers);
 
+/** As stream_input_send_key_event, with Limelight key flags (SS_KBE_FLAG_NON_NORMALIZED for keys with no US position). */
+void stream_input_send_key_event2(stream_input_t *input, short keyCode, bool keyDown, char modifiers, char flags);
+
 void stream_input_handle_cbutton(stream_input_t *input, const SDL_ControllerButtonEvent *event);
 
 void stream_input_handle_caxis(stream_input_t *input, const SDL_ControllerAxisEvent *event);

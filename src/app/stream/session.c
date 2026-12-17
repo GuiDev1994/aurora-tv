@@ -22,6 +22,7 @@
 
 #if TARGET_WEBOS
 #include "platform/webos/game_mode.h"
+#include "platform/webos/picture_calibration.h"
 #endif
 
 // Expected luminance values in SEI are in units of 0.0001 cd/m2
@@ -181,6 +182,10 @@ void session_toggle_vmouse(session_t *session) {
     session_input_set_vmouse_active(&session->input.vmouse, value);
 }
 
+bool session_is_vmouse_active(session_t *session) {
+    return session != NULL && session_input_is_vmouse_active(&session->input.vmouse);
+}
+
 void session_screen_keyboard_opened(session_t *session) {
     session_input_screen_keyboard_opened(&session->input);
 }
@@ -257,7 +262,13 @@ void streaming_set_hdr(session_t *session, bool hdr) {
         SS4S_PlayerVideoSetHDRInfo(session->player, &info);
     }
 #if TARGET_WEBOS
+    if (hdr) {
+        webos_picture_calibration_suspend();
+    }
     webos_game_mode_on_hdr(session->webos_game_mode, hdr);
+    if (hdr) {
+        webos_picture_calibration_resume();
+    }
 #endif
 }
 

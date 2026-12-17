@@ -21,7 +21,12 @@
 #include "stream/session.h"
 #include "util/user_event.h"
 #include "util/i18n.h"
+#include "util/log_overlay.h"
 #include "logging.h"
+
+#if TARGET_WEBOS
+#include "platform/webos/picture_calibration.h"
+#endif
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -82,7 +87,7 @@ static void open_shortcuts(lv_event_t *event);
 
 static void stats_card_clicked(lv_event_t *event);
 
-static void open_settings(lv_event_t *event);
+static void open_settings_impl(streaming_controller_t *controller);
 
 static void settings_closed_cb(void *userdata);
 
@@ -91,6 +96,16 @@ static void shortcuts_page_show(streaming_controller_t *controller);
 static void shortcuts_page_close(streaming_controller_t *controller);
 
 static bool shortcuts_page_shown(streaming_controller_t *controller);
+
+static void quick_page_show(streaming_controller_t *controller);
+
+static void quick_page_close(streaming_controller_t *controller);
+
+static void quick_page_hide(streaming_controller_t *controller);
+
+static bool quick_page_shown(streaming_controller_t *controller);
+
+static void open_quick_settings(lv_event_t *event);
 
 static void shortcuts_rebuild(streaming_controller_t *controller, int focus_index);
 
@@ -506,8 +521,10 @@ static bool on_event(lv_fragment_t *self, int code, void *userdata) {
             return true;
         }
         case USER_CLOSE_SOFT_KEYBOARD: {
+            /* Bus callbacks run inside SDL_FilterEvents with SDL's event queue locked: deleting the
+             * keyboard there (mouse grab, evmouse, key releases) froze the app. Do it from LVGL. */
             if (streaming_soft_keyboard_shown()) {
-                soft_keyboard_close_cb(controller);
+                soft_keyboard_request_close();
             }
             return true;
         }
@@ -560,9 +577,11 @@ static void on_view_created(lv_fragment_t *self, lv_obj_t *view) {
     lv_obj_add_event_cb(controller->vmouse_btn, toggle_vmouse, LV_EVENT_CLICKED, self);
     lv_obj_add_event_cb(controller->shortcuts_btn, open_shortcuts, LV_EVENT_CLICKED, self);
     lv_obj_add_event_cb(controller->stats_btn, stats_card_clicked, LV_EVENT_CLICKED, self);
-    lv_obj_add_event_cb(controller->settings_btn, open_settings, LV_EVENT_CLICKED, self);
+    lv_obj_add_event_cb(controller->settings_btn, open_quick_settings, LV_EVENT_CLICKED, self);
     controller->shortcuts_group = lv_group_create();
     lv_group_set_wrap(controller->shortcuts_group, false);
+    controller->quick_group = lv_group_create();
+    lv_group_set_wrap(controller->quick_group, false);
     lv_obj_add_event_cb(controller->base.obj, overlay_clicked, LV_EVENT_CLICKED, self);
     lv_obj_add_event_cb(controller->overlay, overlay_key_cb, LV_EVENT_KEY, controller);
     lv_obj_add_event_cb(controller->base.obj, on_cancel_key, LV_EVENT_CANCEL, controller);
@@ -661,6 +680,8 @@ static void on_delete_obj(lv_fragment_t *self, lv_obj_t *view) {
     lv_group_del(controller->group);
     lv_group_del(controller->shortcuts_group);
     controller->shortcuts_group = NULL;
+    lv_group_del(controller->quick_group);
+    controller->quick_group = NULL;
 
 #if TARGET_WEBOS
     /* Hand the remote's Settings and "..." buttons back to the TV. */
@@ -747,6 +768,7 @@ bool show_overlay(streaming_controller_t *controller) {
     lv_obj_clear_flag(controller->base.obj, LV_OBJ_FLAG_HIDDEN);
     lv_obj_clear_flag(controller->page_main, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(controller->page_shortcuts, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(controller->page_quick, LV_OBJ_FLAG_HIDDEN);
     lv_obj_clear_flag(controller->dock, LV_OBJ_FLAG_HIDDEN);
     app_input_set_group(&controller->global->ui.input, controller->group);
     if (overlay_pinned) {
@@ -781,6 +803,8 @@ static void on_cancel_key(lv_event_t *event) {
         soft_keyboard_close_cb(controller);
     } else if (shortcuts_page_shown(controller)) {
         shortcuts_page_close(controller);
+    } else if (quick_page_shown(controller)) {
+        quick_page_close(controller);
     } else {
         hide_overlay(event);
     }
@@ -793,6 +817,9 @@ static void hide_overlay_impl(streaming_controller_t *controller) {
         lv_obj_add_flag(controller->page_shortcuts, LV_OBJ_FLAG_HIDDEN);
         lv_obj_clear_flag(controller->page_main, LV_OBJ_FLAG_HIDDEN);
         app_input_set_group(&controller->global->ui.input, controller->group);
+    }
+    if (quick_page_shown(controller)) {
+        quick_page_hide(controller);
     }
     /* A pinned panel stays up while playing; don't leave the focus outline on it. */
     if (stats_btn_focused(controller)) {
@@ -820,8 +847,8 @@ static void overlay_clicked(lv_event_t *event) {
 
 static void overlay_key_cb(lv_event_t *e) {
     streaming_controller_t *controller = lv_event_get_user_data(e);
-    if (shortcuts_page_shown(controller)) {
-        /* The shortcuts rows handle their own keys. */
+    if (shortcuts_page_shown(controller) || quick_page_shown(controller)) {
+        /* Those pages' rows handle their own keys. */
         return;
     }
     uint32_t key = lv_event_get_key(e);
@@ -914,8 +941,7 @@ static void stats_card_clicked(lv_event_t *event) {
 
 /* Settings open as a card over the running game; the stream menu keeps blocking game input
  * (overlay_showing stays true) until the card closes and the dock comes back. */
-static void open_settings(lv_event_t *event) {
-    streaming_controller_t *controller = lv_event_get_user_data(event);
+static void open_settings_impl(streaming_controller_t *controller) {
     if (controller->settings_fragment != NULL) {
         return;
     }
@@ -944,6 +970,339 @@ static void settings_closed_cb(void *userdata) {
     lv_group_focus_obj(controller->settings_btn);
     lv_obj_add_state(controller->settings_btn, LV_STATE_FOCUS_KEY);
     update_buttons_layout(controller);
+}
+
+/* ---- Quick settings page ----------------------------------------------- */
+/* ProsperoLight's in-game settings: what is worth changing mid-game, one row each. A or
+ * Right changes a row, Left steps back, B returns to the menu. "All settings" opens the full
+ * card. Changes are saved to aurora.ini when the page closes. */
+
+typedef enum {
+    QUICK_STATS,
+    QUICK_STATS_STYLE,
+    QUICK_STATS_AT_START,
+    QUICK_MOUSE,
+    QUICK_KEYBOARD_LAYOUT,
+    QUICK_LOGS,
+#if TARGET_WEBOS
+    QUICK_PICTURE_BRIGHTNESS,
+    QUICK_PICTURE_CONTRAST,
+    QUICK_PICTURE_SATURATION,
+    QUICK_PICTURE_TEMPERATURE,
+    QUICK_PICTURE_RESET,
+#endif
+    QUICK_ALL_SETTINGS,
+    QUICK_COUNT,
+} quick_item_t;
+
+typedef struct {
+    streaming_controller_t *controller;
+    quick_item_t item;
+} quick_row_t;
+
+/* Translated once per process: locstr allocates on webOS. */
+static const char *quick_text(const char **cache, const char *msgid) {
+    if (*cache == NULL) {
+        *cache = locstr(msgid);
+    }
+    return *cache;
+}
+
+#define QUICK_TEXT(id) ({ static const char *cache_ = NULL; quick_text(&cache_, id); })
+
+static const char *quick_on_off(bool on) {
+    return on ? QUICK_TEXT(translatable("On")) : QUICK_TEXT(translatable("Off"));
+}
+
+static const char *quick_title(quick_item_t item) {
+    switch (item) {
+        case QUICK_STATS:
+            return QUICK_TEXT(translatable("Performance statistics"));
+        case QUICK_STATS_STYLE:
+            return QUICK_TEXT(translatable("Statistics style"));
+        case QUICK_STATS_AT_START:
+            return QUICK_TEXT(translatable("Show statistics at start"));
+        case QUICK_MOUSE:
+            return QUICK_TEXT(translatable("Mouse mode (the controller moves the pointer)"));
+        case QUICK_KEYBOARD_LAYOUT:
+            return QUICK_TEXT(translatable("Keyboard layout (match the PC's)"));
+        case QUICK_LOGS:
+            return QUICK_TEXT(translatable("On-screen log"));
+#if TARGET_WEBOS
+        case QUICK_PICTURE_BRIGHTNESS:
+            return QUICK_TEXT(translatable("Brightness"));
+        case QUICK_PICTURE_CONTRAST:
+            return QUICK_TEXT(translatable("Contrast"));
+        case QUICK_PICTURE_SATURATION:
+            return QUICK_TEXT(translatable("Saturation"));
+        case QUICK_PICTURE_TEMPERATURE:
+            return QUICK_TEXT(translatable("Color temperature"));
+        case QUICK_PICTURE_RESET:
+            return QUICK_TEXT(translatable("Reset picture"));
+#endif
+        case QUICK_ALL_SETTINGS:
+            return QUICK_TEXT(translatable("All settings"));
+        default:
+            return "";
+    }
+}
+
+static void quick_value(streaming_controller_t *controller, quick_item_t item, char *out, size_t len) {
+    out[0] = '\0';
+    switch (item) {
+        case QUICK_STATS:
+            snprintf(out, len, "%s", quick_on_off(overlay_pinned));
+            break;
+        case QUICK_STATS_STYLE:
+            snprintf(out, len, "%s", app_configuration->show_stats_compact ? QUICK_TEXT(translatable("Compact"))
+                                                                            : QUICK_TEXT(translatable("Detailed")));
+            break;
+        case QUICK_STATS_AT_START:
+            snprintf(out, len, "%s", quick_on_off(app_configuration->show_stats_on_start));
+            break;
+        case QUICK_MOUSE:
+            snprintf(out, len, "%s", quick_on_off(session_is_vmouse_active(controller->global->session)));
+            break;
+        case QUICK_KEYBOARD_LAYOUT:
+            snprintf(out, len, "<  %s  >", app_configuration->keyboard_layout == KEYBOARD_LAYOUT_ABNT2
+                                           ? QUICK_TEXT(translatable("Portuguese (Brazil, ABNT2)")) : QUICK_TEXT(translatable("English (US)")));
+            break;
+        case QUICK_LOGS:
+            snprintf(out, len, "%s", quick_on_off(app_configuration->show_logs));
+            break;
+#if TARGET_WEBOS
+        case QUICK_PICTURE_BRIGHTNESS:
+        case QUICK_PICTURE_CONTRAST:
+        case QUICK_PICTURE_SATURATION:
+        case QUICK_PICTURE_TEMPERATURE: {
+            if (!webos_picture_calibration_supported()) {
+                snprintf(out, len, "%s", QUICK_TEXT(translatable("Needs a rooted TV (Homebrew Channel)")));
+                break;
+            }
+            int value = item == QUICK_PICTURE_BRIGHTNESS ? app_configuration->picture_brightness
+                        : item == QUICK_PICTURE_CONTRAST ? app_configuration->picture_contrast
+                        : item == QUICK_PICTURE_SATURATION ? app_configuration->picture_saturation
+                                                           : app_configuration->picture_temperature;
+            if (item == QUICK_PICTURE_TEMPERATURE && value != 0) {
+                snprintf(out, len, "<  %s %d  >", value > 0 ? QUICK_TEXT(translatable("Warmer")) : QUICK_TEXT(translatable("Cooler")),
+                         value > 0 ? value : -value);
+            } else {
+                snprintf(out, len, "<  %+d  >", value);
+            }
+            break;
+        }
+        case QUICK_PICTURE_RESET:
+            snprintf(out, len, "%s", QUICK_TEXT(translatable("Back to the TV's own picture")));
+            break;
+#endif
+        default:
+            break;
+    }
+}
+
+static void quick_refresh(streaming_controller_t *controller) {
+    char value[96];
+    uint32_t count = lv_obj_get_child_cnt(controller->quick_list);
+    for (uint32_t i = 0; i < count; i++) {
+        lv_obj_t *row = lv_obj_get_child(controller->quick_list, (int32_t) i);
+        quick_row_t *data = lv_obj_get_user_data(row);
+        if (data == NULL || lv_obj_get_child_cnt(row) < 2) {
+            continue;
+        }
+        quick_value(controller, data->item, value, sizeof(value));
+        lv_label_set_text(lv_obj_get_child(row, 1), value);
+    }
+}
+
+#if TARGET_WEBOS
+static void quick_step_picture(int *value, int direction, int limit, int step) {
+    int next = *value + (direction ? direction : 1) * step;
+    *value = next < -limit ? -limit : next > limit ? limit : next;
+}
+#endif
+
+/* direction: -1 Left, +1 Right, 0 A. */
+static void quick_change(streaming_controller_t *controller, quick_item_t item, int direction) {
+    switch (item) {
+        case QUICK_STATS:
+            streaming_set_stats_pinned(controller, !overlay_pinned);
+            break;
+        case QUICK_STATS_STYLE:
+            /* Rebuilds the stats panel; deferred like the panel's own button. */
+            lv_async_call(stats_toggle_compact, controller);
+            controller->quick_dirty = true;
+            return; /* refreshed by stats_toggle_compact */
+        case QUICK_STATS_AT_START:
+            app_configuration->show_stats_on_start = !app_configuration->show_stats_on_start;
+            controller->quick_dirty = true;
+            break;
+        case QUICK_MOUSE:
+            if (controller->global->session != NULL) {
+                session_toggle_vmouse(controller->global->session);
+            }
+            break;
+        case QUICK_KEYBOARD_LAYOUT: {
+            int step = direction ? direction : 1;
+            app_configuration->keyboard_layout =
+                    ((app_configuration->keyboard_layout + step) % KEYBOARD_LAYOUT_COUNT + KEYBOARD_LAYOUT_COUNT) %
+                    KEYBOARD_LAYOUT_COUNT;
+            controller->quick_dirty = true;
+            break;
+        }
+        case QUICK_LOGS:
+            app_configuration->show_logs = !app_configuration->show_logs;
+            log_overlay_set_enabled(app_configuration->show_logs);
+            controller->quick_dirty = true;
+            break;
+#if TARGET_WEBOS
+        case QUICK_PICTURE_BRIGHTNESS:
+        case QUICK_PICTURE_CONTRAST:
+        case QUICK_PICTURE_SATURATION:
+        case QUICK_PICTURE_TEMPERATURE:
+            if (!webos_picture_calibration_supported() || direction == 0) {
+                return;
+            }
+            if (item == QUICK_PICTURE_BRIGHTNESS) {
+                quick_step_picture(&app_configuration->picture_brightness, direction, PICTURE_BRIGHTNESS_LIMIT, 5);
+            } else if (item == QUICK_PICTURE_CONTRAST) {
+                quick_step_picture(&app_configuration->picture_contrast, direction, PICTURE_CONTRAST_LIMIT, 5);
+            } else if (item == QUICK_PICTURE_SATURATION) {
+                quick_step_picture(&app_configuration->picture_saturation, direction, PICTURE_SATURATION_LIMIT, 10);
+            } else {
+                quick_step_picture(&app_configuration->picture_temperature, direction, PICTURE_TEMPERATURE_LIMIT, 5);
+            }
+            webos_picture_calibration_update();
+            controller->quick_dirty = true;
+            break;
+        case QUICK_PICTURE_RESET:
+            if (direction != 0) {
+                return;
+            }
+            app_configuration->picture_brightness = 0;
+            app_configuration->picture_contrast = 0;
+            app_configuration->picture_saturation = 0;
+            app_configuration->picture_temperature = 0;
+            webos_picture_calibration_update();
+            controller->quick_dirty = true;
+            break;
+#endif
+        case QUICK_ALL_SETTINGS:
+            if (direction == 0) {
+                quick_page_hide(controller);
+                lv_obj_clear_flag(controller->page_main, LV_OBJ_FLAG_HIDDEN);
+                open_settings_impl(controller);
+            }
+            return;
+        default:
+            return;
+    }
+    quick_refresh(controller);
+}
+
+static void quick_row_clicked(lv_event_t *e) {
+    quick_row_t *row = lv_event_get_user_data(e);
+    quick_change(row->controller, row->item, 0);
+}
+
+static void quick_row_key(lv_event_t *e) {
+    quick_row_t *row = lv_event_get_user_data(e);
+    streaming_controller_t *controller = row->controller;
+    lv_group_t *group = controller->quick_group;
+    switch (lv_event_get_key(e)) {
+        case LV_KEY_UP:
+            lv_group_focus_prev(group);
+            break;
+        case LV_KEY_DOWN:
+            lv_group_focus_next(group);
+            break;
+        case LV_KEY_LEFT:
+            quick_change(controller, row->item, -1);
+            return;
+        case LV_KEY_RIGHT:
+            quick_change(controller, row->item, 1);
+            return;
+        default:
+            return;
+    }
+    lv_obj_t *focused = lv_group_get_focused(group);
+    if (focused != NULL) {
+        lv_obj_add_state(focused, LV_STATE_FOCUS_KEY);
+        lv_obj_scroll_to_view(focused, LV_ANIM_ON);
+    }
+}
+
+static void quick_row_cancel(lv_event_t *e) {
+    quick_row_t *row = lv_event_get_user_data(e);
+    quick_page_close(row->controller);
+}
+
+static void quick_row_delete_cb(lv_event_t *e) {
+    lv_mem_free(lv_event_get_user_data(e));
+}
+
+static void quick_rebuild(streaming_controller_t *controller, int focus_index) {
+    lv_obj_t *list = controller->quick_list;
+    lv_obj_clean(list);
+    char value[96];
+    for (int i = 0; i < QUICK_COUNT; i++) {
+        quick_item_t item = (quick_item_t) i;
+        quick_value(controller, item, value, sizeof(value));
+        lv_obj_t *btn = streaming_shortcut_item(list, quick_title(item), value[0] ? value : NULL, false);
+        quick_row_t *row = lv_mem_alloc(sizeof(quick_row_t));
+        row->controller = controller;
+        row->item = item;
+        lv_obj_set_user_data(btn, row);
+        lv_obj_clear_flag(btn, LV_OBJ_FLAG_EVENT_BUBBLE);
+        lv_group_add_obj(controller->quick_group, btn);
+        lv_obj_add_event_cb(btn, quick_row_clicked, LV_EVENT_CLICKED, row);
+        lv_obj_add_event_cb(btn, quick_row_key, LV_EVENT_KEY, row);
+        lv_obj_add_event_cb(btn, quick_row_cancel, LV_EVENT_CANCEL, row);
+        lv_obj_add_event_cb(btn, quick_row_delete_cb, LV_EVENT_DELETE, row);
+    }
+    if (focus_index < 0 || focus_index >= QUICK_COUNT) {
+        focus_index = 0;
+    }
+    lv_obj_t *target = lv_obj_get_child(list, focus_index);
+    lv_group_focus_obj(target);
+    lv_obj_add_state(target, LV_STATE_FOCUS_KEY);
+    lv_obj_update_layout(list);
+    lv_obj_scroll_to_view(target, LV_ANIM_OFF);
+}
+
+static bool quick_page_shown(streaming_controller_t *controller) {
+    return controller->page_quick != NULL && !lv_obj_has_flag(controller->page_quick, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void quick_page_show(streaming_controller_t *controller) {
+    lv_obj_add_flag(controller->page_main, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_clear_flag(controller->page_quick, LV_OBJ_FLAG_HIDDEN);
+    app_input_set_button_points(&controller->global->ui.input, NULL);
+    app_input_set_group(&controller->global->ui.input, controller->quick_group);
+    controller->quick_dirty = false;
+    quick_rebuild(controller, 0);
+}
+
+/* Leaves the page without coming back to the menu (the game resumes, or the full card opens). */
+static void quick_page_hide(streaming_controller_t *controller) {
+    lv_obj_add_flag(controller->page_quick, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_clean(controller->quick_list);
+    app_input_set_group(&controller->global->ui.input, controller->group);
+    if (controller->quick_dirty) {
+        controller->quick_dirty = false;
+        settings_save(app_configuration);
+    }
+}
+
+static void quick_page_close(streaming_controller_t *controller) {
+    quick_page_hide(controller);
+    lv_obj_clear_flag(controller->page_main, LV_OBJ_FLAG_HIDDEN);
+    lv_group_focus_obj(controller->settings_btn);
+    lv_obj_add_state(controller->settings_btn, LV_STATE_FOCUS_KEY);
+    update_buttons_layout(controller);
+}
+
+static void open_quick_settings(lv_event_t *event) {
+    quick_page_show(lv_event_get_user_data(event));
 }
 
 /* ---- Shortcuts page ---------------------------------------------------- */
@@ -1262,6 +1621,9 @@ static void stats_toggle_compact(void *userdata) {
         lv_obj_add_state(controller->stats_compact_btn, LV_STATE_FOCUS_KEY);
     }
     streaming_refresh_stats();
+    if (quick_page_shown(controller)) {
+        quick_refresh(controller);
+    }
 }
 
 /* Runs again after every rebuild of the stats panel. */

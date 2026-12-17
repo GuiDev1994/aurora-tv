@@ -5,6 +5,7 @@
 
 #include "input/input_gamepad.h"
 #include "util/i18n.h"
+#include "ui/common/button_hint.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -19,6 +20,7 @@ typedef struct input_pane_t {
     lv_obj_t *swap_abxy_toggle;
 
     pref_dropdown_int_entry_t touchpad_mode_entries[2];
+    pref_dropdown_int_entry_t keyboard_layout_entries[KEYBOARD_LAYOUT_COUNT];
     lv_obj_t *touchpad_speed_label;
 
     lv_obj_t *gamepad_report_label;
@@ -60,6 +62,11 @@ static void pane_ctor(lv_fragment_t *self, void *args) {
     (void) args;
 }
 
+static void swap_abxy_changed_cb(lv_event_t *e) {
+    LV_UNUSED(e);
+    button_hint_refresh_all();
+}
+
 static lv_obj_t *create_obj(lv_fragment_t *self, lv_obj_t *container) {
     input_pane_t *pane = (input_pane_t *) self;
     lv_obj_t *view = pref_pane_container(container);
@@ -70,9 +77,25 @@ static lv_obj_t *create_obj(lv_fragment_t *self, lv_obj_t *container) {
             locstr("Send as touchpad"), TOUCHPAD_MODE_NATIVE, true};
     pane->touchpad_mode_entries[1] = (pref_dropdown_int_entry_t) {
             locstr("Send as mouse"), TOUCHPAD_MODE_MOUSE, false};
+    pane->keyboard_layout_entries[0] = (pref_dropdown_int_entry_t) {
+            locstr("English (US)"), KEYBOARD_LAYOUT_US, true};
+    pane->keyboard_layout_entries[1] = (pref_dropdown_int_entry_t) {
+            locstr("Portuguese (Brazil, ABNT2)"), KEYBOARD_LAYOUT_ABNT2, false};
 
     pref_checkbox(view, locstr("View-only mode"), &app_configuration->viewonly, false);
     pref_checkbox(view, locstr("Capture system keys"), &app_configuration->syskey_capture, false);
+
+    lv_obj_t *layout_row = pref_focus_row(view, locstr("On-screen keyboard layout"));
+    lv_obj_t *layout_dropdown = pref_dropdown_int(layout_row, pane->keyboard_layout_entries, KEYBOARD_LAYOUT_COUNT,
+                                                  &app_configuration->keyboard_layout, NULL);
+    pref_style_inline_control(layout_dropdown);
+    pref_row_bind_control(layout_row, layout_dropdown);
+    char layout_desc[256];
+    snprintf(layout_desc, sizeof(layout_desc),
+             locstr("Pick the layout your PC uses. Keys are sent by position, so the PC's layout "
+                    "decides the character. %s switches it inside the keyboard too."),
+             button_hint_name(UI_BUTTON_RB));
+    pref_desc_label(view, layout_desc, false);
 #if TARGET_WEBOS
     pref_checkbox(view, locstr("Send Home button to the computer"), &app_configuration->home_key_to_host, false);
     pref_desc_label(view, locstr("On: the remote's Home button works as the Windows Home key during a stream. "
@@ -106,6 +129,7 @@ static lv_obj_t *create_obj(lv_fragment_t *self, lv_obj_t *container) {
 
     pref_checkbox(view, locstr("Virtual mouse"), &app_configuration->virtual_mouse, false);
     pane->swap_abxy_toggle = pref_checkbox(view, locstr("Swap ABXY buttons"), &app_configuration->swap_abxy, false);
+    lv_obj_add_event_cb(pane->swap_abxy_toggle, swap_abxy_changed_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
     pref_header(view, locstr("Gamepad touchpad"));
 

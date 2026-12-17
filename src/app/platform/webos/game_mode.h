@@ -20,3 +20,9 @@ void webos_game_mode_on_hdr(webos_game_mode_state_t *state, bool hdr);
 
 /** Restore settings changed by enter; frees state. Safe with NULL. */
 void webos_game_mode_restore(webos_game_mode_state_t *state);
+
+/** Rooted luna read of a settingsservice key ("config" reads configs). Caller frees; NULL on failure. */
+char *webos_tv_setting_get(const char *category, const char *key);
+
+/** Rooted luna write of a settingsservice key. */
+bool webos_tv_setting_set(const char *category, const char *key, const char *value);

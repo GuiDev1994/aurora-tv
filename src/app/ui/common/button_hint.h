@@ -2,8 +2,9 @@
 
 #include "lvgl.h"
 
-/** What a controller button does in the UI. The cap shows the Xbox letter for it, which swaps
- *  with Settings → Input → "Swap ABXY" (Nintendo layout). */
+/** What a controller button does in the UI. The cap shows the Xbox letter or the PlayStation
+ *  symbol for it (Settings → "Controller layout"), and the face buttons swap with
+ *  Settings → Input → "Swap ABXY" (Nintendo layout). */
 typedef enum ui_button_t {
     UI_BUTTON_A,
     UI_BUTTON_B,
@@ -11,6 +12,7 @@ typedef enum ui_button_t {
     UI_BUTTON_Y,
     UI_BUTTON_LB,
     UI_BUTTON_RB,
+    UI_BUTTON_START,
 } ui_button_t;
 
 /* The LVGL keys those buttons arrive as (lv_drv_sdl_key.c read_event). A is LV_KEY_ENTER and
@@ -21,8 +23,17 @@ typedef enum ui_button_t {
 #define UI_KEY_LB LV_KEY_HOME
 #define UI_KEY_RB LV_KEY_END
 
-/** A round Xbox face-button cap (A green, B red, X blue, Y yellow) or an LB/RB bumper cap. */
+/** A face-button cap (Xbox: A green, B red, X blue, Y yellow; PlayStation: cross, circle,
+ *  square, triangle) or a bumper / Start cap. It draws itself from the current settings, so
+ *  button_hint_refresh_all() is enough after "Controller layout" or "Swap ABXY" changes. */
 lv_obj_t *button_hint_cap(lv_obj_t *parent, ui_button_t button);
+
+/** The button's name in the current layout, for text: "LB" / "L1", "Start" / "Options".
+ *  Face buttons give their Xbox letter or PlayStation name ("Cross"). */
+const char *button_hint_name(ui_button_t button);
+
+/** Redraws every cap on screen after the layout settings changed. */
+void button_hint_refresh_all(void);
 
 /** A row of "cap + label" hints, for the bottom of a screen or panel. */
 lv_obj_t *button_hint_bar_create(lv_obj_t *parent);

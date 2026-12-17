@@ -113,6 +113,8 @@ bool session_has_input(session_t *session);
 
 void session_toggle_vmouse(session_t *session);
 
+bool session_is_vmouse_active(session_t *session);
+
 void session_screen_keyboard_opened(session_t *session);
 
 void session_screen_keyboard_closed(session_t *session);

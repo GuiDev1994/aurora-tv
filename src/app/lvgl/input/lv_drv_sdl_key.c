@@ -231,21 +231,9 @@ static void sdl_input_read(lv_indev_drv_t *drv, lv_indev_data_t *data) {
         data->continue_reading = true;
     } else if (SDL_PeepEvents(&e, 1, SDL_GETEVENT, SDL_CONTROLLERAXISMOTION, SDL_CONTROLLERDEVICEREMAPPED) > 0) {
         bool handled_modal = false;
-        /* LT edge while soft keyboard is open → toggle abc / &123 */
-        static bool kbd_lt_held = false;
-        if (!streaming_soft_keyboard_shown()) {
-            kbd_lt_held = false;
-        }
         if (streaming_soft_keyboard_shown() && e.type == SDL_CONTROLLERAXISMOTION
-            && e.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT) {
-            bool down = e.caxis.value > 16000;
-            if (down != kbd_lt_held) {
-                kbd_lt_held = down;
-                if (down) {
-                    soft_keyboard_gamepad_shortcut(SOFT_KBD_GP_TOGGLE_LAYER, true);
-                }
-            }
-            handled_modal = true; /* swallow LT while keyboard is open */
+            && (e.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT || e.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT)) {
+            handled_modal = true; /* the triggers stay out of the game while the keyboard is open */
         } else if (e.type == SDL_CONTROLLERAXISMOTION
                    && (e.caxis.axis == SDL_CONTROLLER_AXIS_LEFTX || e.caxis.axis == SDL_CONTROLLER_AXIS_LEFTY)
                    && (ui_modal_consumes_input() || app->session == NULL
@@ -264,49 +252,39 @@ static void sdl_input_read(lv_indev_drv_t *drv, lv_indev_data_t *data) {
             bool pressed = (e.cbutton.state == SDL_PRESSED);
             NAVKEY navkey = navkey_from_sdl(&e, &pressed);
             if (streaming_soft_keyboard_shown() && app->session != NULL) {
-                stream_input_t *si = session_get_input(app->session);
-                short vk = 0;
-                bool close_kbd = false;
-                /* LB / RB → Left / Right (Windows OSK badges) */
+                /* ProsperoLight's bindings: A types, X deletes, Y latches Shift, LB space,
+                 * Start Enter, RB switches the layout, B closes. */
+                handled_modal = true;
                 if (e.cbutton.button == SDL_CONTROLLER_BUTTON_LEFTSHOULDER) {
-                    soft_keyboard_gamepad_shortcut(SOFT_KBD_GP_ARROW_LEFT, pressed);
-                    handled_modal = true;
+                    soft_keyboard_gamepad_shortcut(SOFT_KBD_GP_SPACE, pressed);
                 } else if (e.cbutton.button == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) {
-                    soft_keyboard_gamepad_shortcut(SOFT_KBD_GP_ARROW_RIGHT, pressed);
-                    handled_modal = true;
+                    soft_keyboard_gamepad_shortcut(SOFT_KBD_GP_LAYOUT, pressed);
                 } else {
-                switch (navkey) {
-                    case NAVKEY_UP:
-                    case NAVKEY_DOWN:
-                    case NAVKEY_LEFT:
-                    case NAVKEY_RIGHT:
-                    case NAVKEY_CONFIRM:      /* A: select focused key */
-                        read_event(&e, state);
-                        handled_modal = true;
-                        break;
-                    case NAVKEY_ALTERNATIVE:  /* Y: Space */
-                        vk = VK_SPACE;
-                        break;
-                    case NAVKEY_NEGATIVE:     /* X: Backspace */
-                        vk = VK_BACK;
-                        break;
-                    case NAVKEY_START:        /* Start: Enter */
-                        vk = VK_RETURN;
-                        break;
-                    case NAVKEY_CANCEL:       /* B: Escape + close */
-                        vk = VK_ESCAPE;
-                        if (pressed) close_kbd = true;
-                        break;
-                    default:
-                        break;
-                }
-                if (vk != 0) {
-                    stream_input_send_key_event(si, vk, pressed, 0);
-                    if (close_kbd) {
-                        bus_pushevent(USER_CLOSE_SOFT_KEYBOARD, NULL, NULL);
+                    switch (navkey) {
+                        case NAVKEY_UP:
+                        case NAVKEY_DOWN:
+                        case NAVKEY_LEFT:
+                        case NAVKEY_RIGHT:
+                        case NAVKEY_CONFIRM:
+                            read_event(&e, state);
+                            break;
+                        case NAVKEY_ALTERNATIVE:
+                            soft_keyboard_gamepad_shortcut(SOFT_KBD_GP_SHIFT, pressed);
+                            break;
+                        case NAVKEY_NEGATIVE:
+                            soft_keyboard_gamepad_shortcut(SOFT_KBD_GP_BACKSPACE, pressed);
+                            break;
+                        case NAVKEY_START:
+                            soft_keyboard_gamepad_shortcut(SOFT_KBD_GP_ENTER, pressed);
+                            break;
+                        case NAVKEY_CANCEL:
+                            if (pressed) {
+                                soft_keyboard_request_close();
+                            }
+                            break;
+                        default:
+                            break;
                     }
-                    handled_modal = true;
-                }
                 }
             } else if (streaming_soft_keyboard_shown()) {
                 switch (navkey) {

@@ -51,6 +51,23 @@ enum {
 #define LAUNCHER_GRID_ROWS_MAX 3
 #define LAUNCHER_GRID_ROWS_DEFAULT 3
 
+/* Stream on-screen keyboard layout: match the PC's own layout. */
+#define KEYBOARD_LAYOUT_US 0
+#define KEYBOARD_LAYOUT_ABNT2 1
+#define KEYBOARD_LAYOUT_COUNT 2
+
+/* Controller layout for the button icons in the UI (button_hint.c). */
+#define CONTROLLER_GLYPHS_XBOX 0
+#define CONTROLLER_GLYPHS_PLAYSTATION 1
+#define CONTROLLER_GLYPHS_COUNT 2
+
+/* Picture calibration offsets (ProsperoLight's ranges). webOS rooted only: applied to the
+ * TV's own picture settings for the stream and restored afterwards. 0 = the TV's picture. */
+#define PICTURE_BRIGHTNESS_LIMIT 50
+#define PICTURE_CONTRAST_LIMIT 50
+#define PICTURE_SATURATION_LIMIT 100
+#define PICTURE_TEMPERATURE_LIMIT 50
+
 typedef struct app_settings_t {
     STREAM_CONFIGURATION stream;
     int debug_level;
@@ -151,6 +168,15 @@ typedef struct app_settings_t {
     bool game_mode;
     /** Home screen game grid rows (LAUNCHER_GRID_ROWS_MIN..MAX). Fewer rows mean larger covers. */
     int launcher_grid_rows;
+    /** Stream on-screen keyboard layout (KEYBOARD_LAYOUT_*); keys are sent by position, so it should match the PC. */
+    int keyboard_layout;
+    /** Button icons shown in the UI (CONTROLLER_GLYPHS_*): Xbox letters or PlayStation symbols. */
+    int controller_glyphs;
+    /** Picture calibration offsets (PICTURE_*_LIMIT); temperature > 0 is warmer. */
+    int picture_brightness;
+    int picture_contrast;
+    int picture_saturation;
+    int picture_temperature;
     /** Stream menu shortcuts of the user's own, kept in the [shortcuts] section. */
     shortcut_t custom_shortcuts[SHORTCUTS_CUSTOM_MAX];
     int custom_shortcuts_count;

@@ -22,6 +22,7 @@
 
 #if TARGET_WEBOS
 #include "platform/webos/game_mode.h"
+#include "platform/webos/picture_calibration.h"
 #include "platform/webos/stream_priority.h"
 #include "platform/webos/bt_sniff.h"
 #endif
@@ -31,7 +32,7 @@
 
 #if TARGET_WEBOS
 /* Installer greps this string out of the ELF. */
-static const char aurora_build_tag[] __attribute__((used)) = "aurora-v1.5.0";
+static const char aurora_build_tag[] __attribute__((used)) = "aurora-v1.6.0";
 #endif
 
 /* Rubylight 3.0+ (bandwidthProbeVersion) keeps why it refused this device's stream in the handshake. */
@@ -230,6 +231,7 @@ int session_worker(session_t *session) {
         game_mode_state = webos_game_mode_enter(hdr);
         session->webos_game_mode = game_mode_state;
     }
+    webos_picture_calibration_begin();
 #endif
     session_set_state(session, STREAMING_STREAMING);
     bus_pushevent(USER_STREAM_OPEN, NULL, NULL);
@@ -272,6 +274,7 @@ int session_worker(session_t *session) {
     session_set_state(session, STREAMING_NONE);
     thread_cleanup:
 #if TARGET_WEBOS
+    webos_picture_calibration_end();
     session->webos_game_mode = NULL;
     webos_game_mode_restore(game_mode_state);
     game_mode_state = NULL;

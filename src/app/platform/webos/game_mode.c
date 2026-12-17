@@ -440,3 +440,11 @@ void webos_game_mode_restore(webos_game_mode_state_t *state) {
     free(state->items);
     free(state);
 }
+
+char *webos_tv_setting_get(const char *category, const char *key) {
+    return get_setting(category, key);
+}
+
+bool webos_tv_setting_set(const char *category, const char *key, const char *value) {
+    return set_setting(category, key, value);
+}

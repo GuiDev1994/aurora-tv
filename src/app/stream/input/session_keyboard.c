@@ -721,6 +721,10 @@ void stream_input_handle_text(stream_input_t *input, const SDL_TextInputEvent *e
 }
 
 void stream_input_send_key_event(stream_input_t *input, short keyCode, bool keyDown, char modifiers) {
+    stream_input_send_key_event2(input, keyCode, keyDown, modifiers, 0);
+}
+
+void stream_input_send_key_event2(stream_input_t *input, short keyCode, bool keyDown, char modifiers, char flags) {
     if (input->view_only) {
         return;
     }
@@ -744,9 +748,9 @@ void stream_input_send_key_event(stream_input_t *input, short keyCode, bool keyD
         commons_log_info("Input", "SoftKbd %s vk=0x%02x mods=0x%02x",
                          keyDown ? "DOWN" : "UP", (unsigned) keyCode, (unsigned) modifiers);
     }
-    LiSendKeyboardEvent(0x8000 | keyCode,
-                       keyDown ? KEY_ACTION_DOWN : KEY_ACTION_UP,
-                       modifiers);
+    LiSendKeyboardEvent2(0x8000 | keyCode,
+                         keyDown ? KEY_ACTION_DOWN : KEY_ACTION_UP,
+                         modifiers, flags);
 }
 
 void stream_input_flush_pressed_keys(stream_input_t *input) {
