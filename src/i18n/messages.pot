@@ -1118,3 +1118,111 @@ msgid ""
 msgstr ""
 ""
 ""
+
+msgid "%s held: next key, or %s again to send it alone"
+msgstr ""
+
+msgid "Back"
+msgstr ""
+
+msgid "Change"
+msgstr ""
+
+msgid "Delete"
+msgstr ""
+
+msgid "English (US)"
+msgstr ""
+
+msgid "Keyboard %s"
+msgstr ""
+
+msgid "Layout"
+msgstr ""
+
+msgid "Left/Right: adjust"
+msgstr ""
+
+msgid "On-screen keyboard layout"
+msgstr ""
+
+msgid "Portuguese (Brazil, ABNT2)"
+msgstr ""
+
+msgid "Space"
+msgstr ""
+
+msgid "Type"
+msgstr ""
+
+msgid "On"
+msgstr ""
+
+msgid "Off"
+msgstr ""
+
+msgid "Performance statistics"
+msgstr ""
+
+msgid "Statistics style"
+msgstr ""
+
+msgid "Compact"
+msgstr ""
+
+msgid "Detailed"
+msgstr ""
+
+msgid "Show statistics at start"
+msgstr ""
+
+msgid "Mouse mode (the controller moves the pointer)"
+msgstr ""
+
+msgid "Keyboard layout (match the PC's)"
+msgstr ""
+
+msgid "On-screen log"
+msgstr ""
+
+msgid "Brightness"
+msgstr ""
+
+msgid "Contrast"
+msgstr ""
+
+msgid "Saturation"
+msgstr ""
+
+msgid "Color temperature"
+msgstr ""
+
+msgid "Warmer"
+msgstr ""
+
+msgid "Cooler"
+msgstr ""
+
+msgid "Reset picture"
+msgstr ""
+
+msgid "Back to the TV's own picture"
+msgstr ""
+
+msgid "Needs a rooted TV (Homebrew Channel)"
+msgstr ""
+
+msgid "All settings"
+msgstr ""
+
+msgid "Pick the layout your PC uses. Keys are sent by position, so the PC's layout decides the character. %s switches it inside the keyboard too."
+msgstr ""
+
+msgid "Enter"
+msgstr ""
+
+msgid "Controller layout"
+msgstr ""
+
+msgid "The button icons in menus, hints and the on-screen keyboard."
+msgstr ""

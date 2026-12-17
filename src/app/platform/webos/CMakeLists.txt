@@ -3,6 +3,7 @@ target_sources(moonlight-lib PRIVATE
         navkey_sdl_webos.c
         pbnjson_compat.c
         game_mode.c
+        picture_calibration.c
         stream_priority.c
         bt_sniff.c
         steam_ble.c

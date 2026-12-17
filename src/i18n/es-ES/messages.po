@@ -1292,3 +1292,105 @@ msgid ""
 msgstr ""
 "Respuesta háptica por forma de onda y audio del altavoz del mando desde Vibepollo, "
 "para un DualSense por cable USB o Bluetooth. Vuelva a conectar el mando tras cambiar esto."
+
+msgid "%s held: next key, or %s again to send it alone"
+msgstr "%s fijada: siguiente tecla, o %s otra vez para enviarla sola"
+
+msgid "Change"
+msgstr "Cambiar"
+
+msgid "English (US)"
+msgstr "Inglés (EE. UU.)"
+
+msgid "Keyboard %s"
+msgstr "Teclado %s"
+
+msgid "Layout"
+msgstr "Distribución"
+
+msgid "Left/Right: adjust"
+msgstr "Izquierda/derecha: ajustar"
+
+msgid "On-screen keyboard layout"
+msgstr "Distribución del teclado en pantalla"
+
+msgid "Portuguese (Brazil, ABNT2)"
+msgstr "Portugués (Brasil, ABNT2)"
+
+msgid "Space"
+msgstr "Espacio"
+
+msgid "Type"
+msgstr "Escribir"
+
+msgid "On"
+msgstr "Activado"
+
+msgid "Off"
+msgstr "Desactivado"
+
+msgid "Performance statistics"
+msgstr "Estadísticas de rendimiento"
+
+msgid "Statistics style"
+msgstr "Estilo de las estadísticas"
+
+msgid "Compact"
+msgstr "Compacto"
+
+msgid "Detailed"
+msgstr "Detallado"
+
+msgid "Show statistics at start"
+msgstr "Mostrar estadísticas al empezar"
+
+msgid "Mouse mode (the controller moves the pointer)"
+msgstr "Modo ratón (el mando mueve el puntero)"
+
+msgid "Keyboard layout (match the PC's)"
+msgstr "Distribución del teclado (la del ordenador)"
+
+msgid "On-screen log"
+msgstr "Registro en pantalla"
+
+msgid "Brightness"
+msgstr "Brillo"
+
+msgid "Contrast"
+msgstr "Contraste"
+
+msgid "Saturation"
+msgstr "Saturación"
+
+msgid "Color temperature"
+msgstr "Temperatura de color"
+
+msgid "Warmer"
+msgstr "Más cálido"
+
+msgid "Cooler"
+msgstr "Más frío"
+
+msgid "Reset picture"
+msgstr "Restablecer imagen"
+
+msgid "Back to the TV's own picture"
+msgstr "Volver a la imagen propia del televisor"
+
+msgid "Needs a rooted TV (Homebrew Channel)"
+msgstr "Requiere un televisor con root (Homebrew Channel)"
+
+msgid "All settings"
+msgstr "Todos los ajustes"
+
+msgid "Pick the layout your PC uses. Keys are sent by position, so the PC's layout decides the character. %s switches it inside the keyboard too."
+msgstr "Elija la distribución que usa su ordenador. Las teclas se envían por posición, así que la distribución del ordenador decide el carácter. %s también la cambia dentro del teclado."
+
+msgid "Enter"
+msgstr "Intro"
+
+msgid "Controller layout"
+msgstr "Distribución del mando"
+
+msgid "The button icons in menus, hints and the on-screen keyboard."
+msgstr "Los iconos de los botones en los menús, las indicaciones y el teclado en pantalla."

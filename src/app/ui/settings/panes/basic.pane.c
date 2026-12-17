@@ -8,6 +8,7 @@
 #include "ui/settings/settings.controller.h"
 
 #include "util/i18n.h"
+#include "ui/common/button_hint.h"
 #include "ss4s.h"
 #include "ss4s_modules.h"
 
@@ -70,6 +71,17 @@ const lv_fragment_class_t settings_pane_basic_cls = {
 
 /* Home screen layout as columns × rows (columns come from apps_grid_columns()); the
  * label needs no translation. The grid is rebuilt when Settings closes. */
+/* Product names: not translated. */
+static const pref_dropdown_int_entry_t controller_glyph_entries[] = {
+    {"Xbox", CONTROLLER_GLYPHS_XBOX, true},
+    {"PlayStation", CONTROLLER_GLYPHS_PLAYSTATION, false},
+};
+
+static void controller_glyphs_changed_cb(lv_event_t *e) {
+    LV_UNUSED(e);
+    button_hint_refresh_all();
+}
+
 static const pref_dropdown_int_entry_t launcher_grid_entries[] = {
     {"8 × 3", 3, true},
     {"5 × 2", 2, false},
@@ -229,6 +241,15 @@ static lv_obj_t *create_obj(lv_fragment_t *self, lv_obj_t *container) {
                                                 &app_configuration->launcher_grid_rows, NULL);
     pref_style_inline_control(grid_dropdown);
     pref_row_bind_control(grid_row, grid_dropdown);
+
+    lv_obj_t *glyph_row = pref_focus_row(view, locstr("Controller layout"));
+    lv_obj_t *glyph_dropdown = pref_dropdown_int(glyph_row, controller_glyph_entries,
+                                                 sizeof(controller_glyph_entries) / sizeof(controller_glyph_entries[0]),
+                                                 &app_configuration->controller_glyphs, NULL);
+    pref_style_inline_control(glyph_dropdown);
+    pref_row_bind_control(glyph_row, glyph_dropdown);
+    lv_obj_add_event_cb(glyph_dropdown, controller_glyphs_changed_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    pref_desc_label(view, locstr("The button icons in menus, hints and the on-screen keyboard."), false);
 
     return view;
 }

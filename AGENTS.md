@@ -110,8 +110,20 @@ Cross-cutting mechanics worth knowing before touching anything:
   `overlay_showing` true meanwhile so the host gets no input.
 - **Gamepad keys in the UI** (`lvgl/input/lv_drv_sdl_key.c`, `ui/common/button_hint.h`): A ENTER,
   B ESC, X `LV_KEY_DEL`, Y `LV_KEY_BACKSPACE`, LB `LV_KEY_HOME`, RB `LV_KEY_END` (`UI_KEY_*`).
-  `button_hint_cap`/`button_hint_bar_*` draw the Xbox caps and follow "Swap ABXY". Y on a game
-  opens its options menu.
+  `button_hint_cap`/`button_hint_bar_*` draw the caps and follow "Swap ABXY". Y on a game
+  opens its options menu. The caps draw themselves from the settings ("Controller layout",
+  `controller_glyphs`: Xbox letters or PlayStation symbols), so `button_hint_refresh_all()` is the
+  whole update. The PlayStation symbols use only filled rects and polygons: LVGL's SDL
+  `lv_draw_line` crashed the app on the TV.
+- **On-screen keyboard** (`streaming/soft_keyboard.c`, `soft_keyboard_layouts.h`): ProsperoLight's
+  full-size US / ABNT2 keyboard as one self-drawn widget, keys sent as Windows VKs by position
+  (ABNT2's own keys non-normalized). Closing always goes through `kbd_close` /
+  `soft_keyboard_request_close()`: never `lv_async_call_cancel` an async call from inside itself
+  (LVGL frees its info twice), and don't delete the keyboard from a bus callback.
+- **Picture calibration** (`platform/webos/picture_calibration.c`, stream menu → Settings):
+  ProsperoLight's offsets cannot go into a shader on the NDL plane, so they are added to the TV's
+  own picture settings for the stream (rooted TVs only, like Game mode) and restored before Game
+  mode is; suspended and re-read around the HDR picture-mode switch.
 - **Shortcuts** (`util/shortcuts.c`, `streaming/shortcut_editor.c`): built-in Windows shortcuts
   plus up to 16 custom ones, each its own key in an `[shortcuts]` section of `aurora.ini`
   (`shortcutN = Name|CTRL+SHIFT+ESC`; one key per shortcut because inih caps line length). They

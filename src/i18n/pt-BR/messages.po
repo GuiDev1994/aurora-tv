@@ -1043,3 +1043,105 @@ msgid ""
 msgstr ""
 "Vibração háptica por forma de onda e áudio do alto-falante do controle vindos do Vibepollo, "
 "para um DualSense no cabo USB ou por Bluetooth. Reconecte o controle depois de mudar isto."
+
+msgid "%s held: next key, or %s again to send it alone"
+msgstr "%s fixa: próxima tecla, ou %s de novo para enviá-la sozinha"
+
+msgid "Change"
+msgstr "Alterar"
+
+msgid "English (US)"
+msgstr "Inglês (EUA)"
+
+msgid "Keyboard %s"
+msgstr "Teclado %s"
+
+msgid "Layout"
+msgstr "Layout"
+
+msgid "Left/Right: adjust"
+msgstr "Esquerda/direita: ajustar"
+
+msgid "On-screen keyboard layout"
+msgstr "Layout do teclado na tela"
+
+msgid "Portuguese (Brazil, ABNT2)"
+msgstr "Português (Brasil, ABNT2)"
+
+msgid "Space"
+msgstr "Espaço"
+
+msgid "Type"
+msgstr "Digitar"
+
+msgid "On"
+msgstr "Ligado"
+
+msgid "Off"
+msgstr "Desligado"
+
+msgid "Performance statistics"
+msgstr "Estatísticas de desempenho"
+
+msgid "Statistics style"
+msgstr "Estilo das estatísticas"
+
+msgid "Compact"
+msgstr "Compacto"
+
+msgid "Detailed"
+msgstr "Detalhado"
+
+msgid "Show statistics at start"
+msgstr "Mostrar estatísticas ao iniciar"
+
+msgid "Mouse mode (the controller moves the pointer)"
+msgstr "Modo mouse (o controle move o ponteiro)"
+
+msgid "Keyboard layout (match the PC's)"
+msgstr "Layout do teclado (igual ao do PC)"
+
+msgid "On-screen log"
+msgstr "Log na tela"
+
+msgid "Brightness"
+msgstr "Brilho"
+
+msgid "Contrast"
+msgstr "Contraste"
+
+msgid "Saturation"
+msgstr "Saturação"
+
+msgid "Color temperature"
+msgstr "Temperatura de cor"
+
+msgid "Warmer"
+msgstr "Mais quente"
+
+msgid "Cooler"
+msgstr "Mais frio"
+
+msgid "Reset picture"
+msgstr "Redefinir imagem"
+
+msgid "Back to the TV's own picture"
+msgstr "Voltar à imagem da própria TV"
+
+msgid "Needs a rooted TV (Homebrew Channel)"
+msgstr "Requer TV com root (Homebrew Channel)"
+
+msgid "All settings"
+msgstr "Todas as configurações"
+
+msgid "Pick the layout your PC uses. Keys are sent by position, so the PC's layout decides the character. %s switches it inside the keyboard too."
+msgstr "Escolha o layout que o seu PC usa. As teclas são enviadas pela posição, então o layout do PC decide o caractere. O %s também troca o layout dentro do teclado."
+
+msgid "Enter"
+msgstr "Enter"
+
+msgid "Controller layout"
+msgstr "Layout do controle"
+
+msgid "The button icons in menus, hints and the on-screen keyboard."
+msgstr "Os ícones dos botões nos menus, nas dicas e no teclado na tela."

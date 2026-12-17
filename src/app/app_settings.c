@@ -37,6 +37,8 @@ static void set_string(char **field, const char *value);
 
 static void set_int(int *field, const char *value);
 
+static void set_picture_offset(int *field, const char *value, int limit);
+
 #define SETTINGS_COUNT(values) (sizeof(values) / sizeof((values)[0]))
 
 static const char *const touchpad_mode_values[] = {"mouse", "native"};
@@ -199,6 +201,12 @@ void settings_initialize(app_settings_t *config, char *conf_dir) {
     config->abr_mode = 0;
     config->game_mode = true;
     config->launcher_grid_rows = LAUNCHER_GRID_ROWS_DEFAULT;
+    config->keyboard_layout = KEYBOARD_LAYOUT_US;
+    config->controller_glyphs = CONTROLLER_GLYPHS_XBOX;
+    config->picture_brightness = 0;
+    config->picture_contrast = 0;
+    config->picture_saturation = 0;
+    config->picture_temperature = 0;
     config->custom_shortcuts_count = 0;
 #if defined(TARGET_WEBOS)
     /* Home/Win need KEYS_HOME; default capture on so Meta reaches the host too. */
@@ -250,6 +258,12 @@ bool settings_save(app_settings_t *config) {
     ini_write_bool(fp, "fullscreen", config->fullscreen);
     ini_write_int(fp, "debug_level", config->debug_level);
     ini_write_int(fp, "launcher_grid_rows", config->launcher_grid_rows);
+    ini_write_int(fp, "keyboard_layout", config->keyboard_layout);
+    ini_write_int(fp, "controller_glyphs", config->controller_glyphs);
+    ini_write_int(fp, "picture_brightness", config->picture_brightness);
+    ini_write_int(fp, "picture_contrast", config->picture_contrast);
+    ini_write_int(fp, "picture_saturation", config->picture_saturation);
+    ini_write_int(fp, "picture_temperature", config->picture_temperature);
 
     ini_write_section(fp, "streaming");
     ini_write_int(fp, "width", config->stream.width);
@@ -623,6 +637,24 @@ static int settings_parse(app_settings_t *config, const char *section, const cha
             config->launcher_grid_rows > LAUNCHER_GRID_ROWS_MAX) {
             config->launcher_grid_rows = LAUNCHER_GRID_ROWS_DEFAULT;
         }
+    } else if (INI_NAME_MATCH("keyboard_layout")) {
+        set_int(&config->keyboard_layout, value);
+        if (config->keyboard_layout < 0 || config->keyboard_layout >= KEYBOARD_LAYOUT_COUNT) {
+            config->keyboard_layout = KEYBOARD_LAYOUT_US;
+        }
+    } else if (INI_NAME_MATCH("controller_glyphs")) {
+        set_int(&config->controller_glyphs, value);
+        if (config->controller_glyphs < 0 || config->controller_glyphs >= CONTROLLER_GLYPHS_COUNT) {
+            config->controller_glyphs = CONTROLLER_GLYPHS_XBOX;
+        }
+    } else if (INI_NAME_MATCH("picture_brightness")) {
+        set_picture_offset(&config->picture_brightness, value, PICTURE_BRIGHTNESS_LIMIT);
+    } else if (INI_NAME_MATCH("picture_contrast")) {
+        set_picture_offset(&config->picture_contrast, value, PICTURE_CONTRAST_LIMIT);
+    } else if (INI_NAME_MATCH("picture_saturation")) {
+        set_picture_offset(&config->picture_saturation, value, PICTURE_SATURATION_LIMIT);
+    } else if (INI_NAME_MATCH("picture_temperature")) {
+        set_picture_offset(&config->picture_temperature, value, PICTURE_TEMPERATURE_LIMIT);
     } else if (strcmp(section, "shortcuts") == 0 && strncmp(name, "shortcut", 8) == 0) {
         if (config->custom_shortcuts_count < SHORTCUTS_CUSTOM_MAX &&
             shortcut_parse(&config->custom_shortcuts[config->custom_shortcuts_count], value)) {
@@ -677,4 +709,10 @@ static void set_int(int *field, const char *value) {
         return;
     }
     *field = val;
+}
+static void set_picture_offset(int *field, const char *value, int limit) {
+    set_int(field, value);
+    if (*field < -limit || *field > limit) {
+        *field = 0;
+    }
 }
