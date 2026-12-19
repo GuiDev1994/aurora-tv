@@ -202,7 +202,7 @@ void settings_initialize(app_settings_t *config, char *conf_dir) {
     config->game_mode = true;
     config->launcher_grid_rows = LAUNCHER_GRID_ROWS_DEFAULT;
     config->keyboard_layout = KEYBOARD_LAYOUT_US;
-    config->controller_glyphs = CONTROLLER_GLYPHS_XBOX;
+    config->controller_layout = CONTROLLER_LAYOUT_AUTO;
     config->picture_brightness = 0;
     config->picture_contrast = 0;
     config->picture_saturation = 0;
@@ -259,7 +259,7 @@ bool settings_save(app_settings_t *config) {
     ini_write_int(fp, "debug_level", config->debug_level);
     ini_write_int(fp, "launcher_grid_rows", config->launcher_grid_rows);
     ini_write_int(fp, "keyboard_layout", config->keyboard_layout);
-    ini_write_int(fp, "controller_glyphs", config->controller_glyphs);
+    ini_write_int(fp, "controller_layout", config->controller_layout);
     ini_write_int(fp, "picture_brightness", config->picture_brightness);
     ini_write_int(fp, "picture_contrast", config->picture_contrast);
     ini_write_int(fp, "picture_saturation", config->picture_saturation);
@@ -642,10 +642,18 @@ static int settings_parse(app_settings_t *config, const char *section, const cha
         if (config->keyboard_layout < 0 || config->keyboard_layout >= KEYBOARD_LAYOUT_COUNT) {
             config->keyboard_layout = KEYBOARD_LAYOUT_US;
         }
+    } else if (INI_NAME_MATCH("controller_layout")) {
+        set_int(&config->controller_layout, value);
+        if (config->controller_layout < 0 || config->controller_layout >= CONTROLLER_LAYOUT_COUNT) {
+            config->controller_layout = CONTROLLER_LAYOUT_AUTO;
+        }
     } else if (INI_NAME_MATCH("controller_glyphs")) {
-        set_int(&config->controller_glyphs, value);
-        if (config->controller_glyphs < 0 || config->controller_glyphs >= CONTROLLER_GLYPHS_COUNT) {
-            config->controller_glyphs = CONTROLLER_GLYPHS_XBOX;
+        /* v1.6.0's key: 0 Xbox, 1 PlayStation. Xbox was the default rather than a choice, so it
+         * becomes automatic; PlayStation had to be picked by hand, so it stays. */
+        int glyphs = 0;
+        set_int(&glyphs, value);
+        if (glyphs == 1) {
+            config->controller_layout = CONTROLLER_LAYOUT_PLAYSTATION;
         }
     } else if (INI_NAME_MATCH("picture_brightness")) {
         set_picture_offset(&config->picture_brightness, value, PICTURE_BRIGHTNESS_LIMIT);

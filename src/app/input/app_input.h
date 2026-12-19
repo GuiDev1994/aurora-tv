@@ -7,6 +7,7 @@
 #include <SDL_version.h>
 #include "config.h"
 #include "gamecontrollerdb_updater.h"
+#include "controller_layout.h"
 
 #include "lvgl.h"
 #include "lvgl/input/lv_drv_sdl_key.h"
@@ -70,6 +71,10 @@ typedef struct app_input_t {
     app_gamepad_state_t gamepads[16];
     size_t gamepads_count;
     short activeGamepadMask;
+    /** The controller used last (-1: none connected), and its family for the button icons.
+     *  The family outlives the controller, so the icons stay put when it goes to sleep. */
+    SDL_JoystickID last_used_gamepad;
+    controller_family_t last_used_family;
     /* What the stream asked for; held back while the window is unfocused. */
     bool mouse_grab;
     bool focused;
