@@ -112,8 +112,10 @@ Cross-cutting mechanics worth knowing before touching anything:
   B ESC, X `LV_KEY_DEL`, Y `LV_KEY_BACKSPACE`, LB `LV_KEY_HOME`, RB `LV_KEY_END` (`UI_KEY_*`).
   `button_hint_cap`/`button_hint_bar_*` draw the caps and follow "Swap ABXY". Y on a game
   opens its options menu. The caps draw themselves from the settings ("Controller layout",
-  `controller_glyphs`: Xbox letters or PlayStation symbols), so `button_hint_refresh_all()` is the
-  whole update. The PlayStation symbols use only filled rects and polygons: LVGL's SDL
+  `controller_layout`: Auto, Xbox, PlayStation or Nintendo), so `button_hint_refresh_all()` is the
+  whole update. Auto follows the controller used last (`app_input_track_gamepad_use`). It is only
+  icons: the type sent to the host comes from SDL in `stream_input_send_gamepad_arrive`. SDL names
+  Nintendo buttons by label, not position (`input/controller_layout.h`). The PlayStation symbols use only filled rects and polygons: LVGL's SDL
   `lv_draw_line` crashed the app on the TV.
 - **On-screen keyboard** (`streaming/soft_keyboard.c`, `soft_keyboard_layouts.h`): ProsperoLight's
   full-size US / ABNT2 keyboard as one self-drawn widget, keys sent as Windows VKs by position

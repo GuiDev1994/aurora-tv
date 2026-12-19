@@ -1392,5 +1392,5 @@ msgstr "Intro"
 msgid "Controller layout"
 msgstr "Distribución del mando"
 
-msgid "The button icons in menus, hints and the on-screen keyboard."
-msgstr "Los iconos de los botones en los menús, las indicaciones y el teclado en pantalla."
+msgid "The button icons in menus, hints and the on-screen keyboard. Auto follows the controller you are using."
+msgstr "Los iconos de los botones en los menús, las indicaciones y el teclado en pantalla. El modo automático sigue el mando que esté usando."

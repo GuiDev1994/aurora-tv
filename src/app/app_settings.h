@@ -57,9 +57,11 @@ enum {
 #define KEYBOARD_LAYOUT_COUNT 2
 
 /* Controller layout for the button icons in the UI (button_hint.c). */
-#define CONTROLLER_GLYPHS_XBOX 0
-#define CONTROLLER_GLYPHS_PLAYSTATION 1
-#define CONTROLLER_GLYPHS_COUNT 2
+#define CONTROLLER_LAYOUT_AUTO 0
+#define CONTROLLER_LAYOUT_XBOX 1
+#define CONTROLLER_LAYOUT_PLAYSTATION 2
+#define CONTROLLER_LAYOUT_NINTENDO 3
+#define CONTROLLER_LAYOUT_COUNT 4
 
 /* Picture calibration offsets (ProsperoLight's ranges). webOS rooted only: applied to the
  * TV's own picture settings for the stream and restored afterwards. 0 = the TV's picture. */
@@ -170,8 +172,8 @@ typedef struct app_settings_t {
     int launcher_grid_rows;
     /** Stream on-screen keyboard layout (KEYBOARD_LAYOUT_*); keys are sent by position, so it should match the PC. */
     int keyboard_layout;
-    /** Button icons shown in the UI (CONTROLLER_GLYPHS_*): Xbox letters or PlayStation symbols. */
-    int controller_glyphs;
+    /** Button icons shown in the UI (CONTROLLER_LAYOUT_*); automatic follows the controller in use. */
+    int controller_layout;
     /** Picture calibration offsets (PICTURE_*_LIMIT); temperature > 0 is warmer. */
     int picture_brightness;
     int picture_contrast;

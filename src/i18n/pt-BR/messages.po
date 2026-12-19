@@ -1143,5 +1143,5 @@ msgstr "Enter"
 msgid "Controller layout"
 msgstr "Layout do controle"
 
-msgid "The button icons in menus, hints and the on-screen keyboard."
-msgstr "Os ícones dos botões nos menus, nas dicas e no teclado na tela."
+msgid "The button icons in menus, hints and the on-screen keyboard. Auto follows the controller you are using."
+msgstr "Os ícones dos botões nos menus, nas dicas e no teclado na tela. O modo automático segue o controle que você está usando."

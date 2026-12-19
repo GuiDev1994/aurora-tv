@@ -1224,5 +1224,5 @@ msgstr ""
 msgid "Controller layout"
 msgstr ""
 
-msgid "The button icons in menus, hints and the on-screen keyboard."
+msgid "The button icons in menus, hints and the on-screen keyboard. Auto follows the controller you are using."
 msgstr ""

@@ -25,6 +25,11 @@ static short next_gamepad_gs_id(app_input_t *input);
 
 static bool is_same_gamepad(const app_gamepad_state_t *state, SDL_GameController *controller);
 
+static void set_last_used_gamepad(app_input_t *input, const app_gamepad_state_t *state);
+
+/** Past half way, so a drifting or barely touched stick does not count as using the controller. */
+#define GAMEPAD_USE_AXIS_THRESHOLD 16384
+
 #ifdef TARGET_WEBOS
 static bool str_contains_ci(const char *haystack, const char *needle);
 static bool webos_name_is_non_gamepad(const char *name);
@@ -86,6 +91,7 @@ bool app_input_init_gamepad(app_input_t *input, int device_index) {
 #endif
         input->activeGamepadMask |= 1 << state->gs_id;
         input->gamepads_count++;
+        set_last_used_gamepad(input, state);
         return true;
     } else {
         commons_log_warn("Input", "Unrecognized game controller %s. GUID: %s", name, guidstr);
@@ -147,6 +153,45 @@ void app_input_close_gamepad(app_input_t *input, SDL_JoystickID sdl_id) {
     SDL_GameControllerClose(state->controller);
     commons_log_info("Input", "Controller #%d disconnected, sdl_id: %d", state->gs_id, sdl_id);
     app_input_gamepad_state_deinit(state);
+    if (input->last_used_gamepad == sdl_id) {
+        input->last_used_gamepad = -1;
+        for (int i = 0; i < (int) input->max_num_gamepads; i++) {
+            const app_gamepad_state_t *other = app_input_gamepad_state_by_index(input, i);
+            if (other != NULL) {
+                set_last_used_gamepad(input, other);
+                break;
+            }
+        }
+    }
+}
+
+void app_input_track_gamepad_use(app_input_t *input, const SDL_Event *event) {
+    SDL_JoystickID id;
+    switch (event->type) {
+        case SDL_CONTROLLERBUTTONDOWN:
+            id = event->cbutton.which;
+            break;
+        case SDL_CONTROLLERAXISMOTION:
+            if (event->caxis.value > -GAMEPAD_USE_AXIS_THRESHOLD && event->caxis.value < GAMEPAD_USE_AXIS_THRESHOLD) {
+                return;
+            }
+            id = event->caxis.which;
+            break;
+        default:
+            return;
+    }
+    if (id == input->last_used_gamepad || id < 0) {
+        return;
+    }
+    const app_gamepad_state_t *state = app_input_gamepad_state_by_instance_id(input, id);
+    if (state != NULL) {
+        set_last_used_gamepad(input, state);
+    }
+}
+
+static void set_last_used_gamepad(app_input_t *input, const app_gamepad_state_t *state) {
+    input->last_used_gamepad = state->instance_id;
+    input->last_used_family = controller_family_from_type(SDL_GameControllerGetType(state->controller));
 }
 
 app_gamepad_state_t *app_input_gamepad_state_init(app_input_t *input, SDL_GameController *controller) {
