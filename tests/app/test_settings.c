@@ -94,6 +94,33 @@ void testControllerTouchpadUnknownMode() {
     remove("settings_unknown_tmp.ini");
 }
 
+static int readControllerLayout(const char *ini) {
+    FILE *fp = fopen("settings_layout_tmp.ini", "w");
+    TEST_ASSERT_NOT_NULL(fp);
+    fputs(ini, fp);
+    fclose(fp);
+
+    app_settings_t loaded;
+    settings_initialize(&loaded, settings.conf_dir);
+    char *ini_backup = loaded.ini_path;
+    loaded.ini_path = "settings_layout_tmp.ini";
+    TEST_ASSERT_TRUE(settings_read(&loaded));
+    loaded.ini_path = ini_backup;
+    int layout = loaded.controller_layout;
+    settings_clear(&loaded);
+    remove("settings_layout_tmp.ini");
+    return layout;
+}
+
+void testControllerLayout() {
+    TEST_ASSERT_EQUAL_INT(CONTROLLER_LAYOUT_AUTO, settings.controller_layout);
+    TEST_ASSERT_EQUAL_INT(CONTROLLER_LAYOUT_NINTENDO, readControllerLayout("controller_layout = 3\n"));
+    TEST_ASSERT_EQUAL_INT(CONTROLLER_LAYOUT_AUTO, readControllerLayout("controller_layout = 9\n"));
+    /* v1.6.0: Xbox was only the default, PlayStation was picked by hand. */
+    TEST_ASSERT_EQUAL_INT(CONTROLLER_LAYOUT_AUTO, readControllerLayout("controller_glyphs = 0\n"));
+    TEST_ASSERT_EQUAL_INT(CONTROLLER_LAYOUT_PLAYSTATION, readControllerLayout("controller_glyphs = 1\n"));
+}
+
 void testSyncRefreshRate() {
 #if defined(TARGET_WEBOS)
     settings.use_ntsc_refresh = true;
@@ -303,6 +330,7 @@ int main() {
     RUN_TEST(testWriteINI);
     RUN_TEST(testControllerTouchpadDefaults);
     RUN_TEST(testControllerTouchpadUnknownMode);
+    RUN_TEST(testControllerLayout);
     RUN_TEST(testSyncRefreshRate);
     RUN_TEST(testReconcileRefreshRate);
     RUN_TEST(testNtscRefreshRateMapping);
