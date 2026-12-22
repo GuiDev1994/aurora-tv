@@ -1,4 +1,5 @@
 #include "streaming.controller.h"
+#include "picture_film.h"
 #include "app.h"
 
 #include <string.h>
@@ -47,6 +48,8 @@ lv_obj_t *streaming_scene_create(lv_fragment_t *self, lv_obj_t *parent) {
     lv_obj_clear_flag(obj, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_size(obj, LV_PCT(100), LV_PCT(100));
     controller->detached_root = obj;
+    /* First child: over the video, under every other part of the stream's UI. */
+    controller->picture_film = picture_film_create(obj);
 
     lv_obj_t *hint = lv_label_create(obj);
     lv_obj_set_style_pad_all(hint, LV_DPX(20), 0);
@@ -70,6 +73,11 @@ lv_obj_t *streaming_scene_create(lv_fragment_t *self, lv_obj_t *parent) {
     lv_obj_set_size(video, LV_PCT(100), LV_PCT(100));
     lv_obj_clear_flag(video, LV_OBJ_FLAG_CLICKABLE);
     controller->video = video;
+
+    /* ProsperoLight's test pattern, left of the dock while a calibration row is focused. */
+    controller->picture_pattern = picture_pattern_create(overlay);
+    lv_obj_set_size(controller->picture_pattern, LV_PCT(42), LV_PCT(72));
+    lv_obj_align(controller->picture_pattern, LV_ALIGN_LEFT_MID, LV_DPX(32), 0);
 
     /* Gamepad dock on the right edge: big cards with the button that also triggers them. */
     lv_obj_t *dock = lv_obj_create(overlay);
@@ -117,6 +125,12 @@ lv_obj_t *streaming_scene_create(lv_fragment_t *self, lv_obj_t *parent) {
     controller->vmouse_btn = dock_card(cards, controller, MAT_SYMBOL_MOUSE, locstr("Mouse"), UI_BUTTON_X);
     controller->shortcuts_btn = dock_card(cards, controller, MAT_SYMBOL_BOLT, locstr("Shortcuts"), UI_BUTTON_LB);
     controller->stats_btn = dock_card(cards, controller, MAT_SYMBOL_BAR_CHART, locstr("Stats"), UI_BUTTON_RB);
+
+    /* An on/off row like the Stats card above it: blue while the log shows, no chevron. */
+    controller->log_btn = dock_row_btn(page, controller, MAT_SYMBOL_INFO, locstr("On-screen log"));
+    lv_obj_set_style_bg_color(controller->log_btn, lv_color_hex(0x2563EB), LV_STATE_CHECKED);
+    lv_obj_set_style_bg_color(controller->log_btn, lv_color_hex(0x2563EB), LV_STATE_CHECKED | LV_STATE_FOCUS_KEY);
+    lv_obj_del(lv_obj_get_child(controller->log_btn, -1));
 
     lv_obj_t *settings_btn = dock_row_btn(page, controller, MAT_SYMBOL_SETTINGS, locstr("Settings"));
     controller->settings_btn = settings_btn;
@@ -221,7 +235,33 @@ void streaming_stats_create(streaming_controller_t *controller, lv_obj_t *parent
     lv_obj_set_style_bg_opa(stats, LV_OPA_30, LV_STATE_USER_1);
     lv_obj_set_user_data(stats, controller);
 
-    if (app_configuration->show_stats_compact) {
+    if (app_configuration->stats_style == STATS_STYLE_MICRO) {
+        /* Micro: a small pill with the quality dot, FPS and latency. Its buttons show only
+         * with the menu (hidden while pinned, streaming_stats_fit). */
+        lv_obj_set_size(stats, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+        lv_obj_set_flex_flow(stats, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(stats, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_hor(stats, LV_DPX(8), 0);
+        lv_obj_set_style_pad_ver(stats, LV_DPX(3), 0);
+        lv_obj_set_style_pad_gap(stats, LV_DPX(5), 0);
+        lv_obj_set_style_radius(stats, LV_DPX(10), 0);
+        lv_obj_set_style_bg_opa(stats, LV_OPA_50, 0);
+        lv_obj_set_style_bg_opa(stats, LV_OPA_40, LV_STATE_USER_1);
+
+        lv_obj_t *quality_dot = lv_label_create(stats);
+        lv_label_set_text(quality_dot, "\u25CF");
+        lv_obj_set_style_text_color(quality_dot, lv_palette_main(LV_PALETTE_GREEN), 0);
+        lv_obj_set_style_text_font(quality_dot, lv_theme_get_font_small(stats), 0);
+        controller->stats_quality_indicator = quality_dot;
+
+        controller->stats_compact_label = lv_label_create(stats);
+        lv_label_set_text(controller->stats_compact_label, "-");
+        lv_obj_set_style_text_font(controller->stats_compact_label, lv_theme_get_font_small(stats), 0);
+
+        stats_header_buttons(stats, controller);
+
+        memset(&controller->stats_items, 0, sizeof(controller->stats_items));
+    } else if (app_configuration->stats_style == STATS_STYLE_COMPACT) {
         /* Artemis lite mode: slim horizontal bar at top, full width, single line */
         lv_obj_set_size(stats, LV_PCT(100), LV_SIZE_CONTENT);
         lv_obj_set_flex_flow(stats, LV_FLEX_FLOW_ROW);
@@ -229,7 +269,6 @@ void streaming_stats_create(streaming_controller_t *controller, lv_obj_t *parent
         lv_obj_set_style_pad_hor(stats, LV_DPX(12), 0);
         lv_obj_set_style_pad_ver(stats, LV_DPX(6), 0);
         lv_obj_set_style_pad_bottom(stats, LV_DPX(6), 0);
-        lv_obj_align(stats, LV_ALIGN_TOP_LEFT, 0, 0);
 
         /* Quality indicator as colored label (●): green/yellow/red by latency */
         lv_obj_t *quality_dot = lv_label_create(stats);
@@ -253,7 +292,6 @@ void streaming_stats_create(streaming_controller_t *controller, lv_obj_t *parent
         lv_obj_set_style_pad_bottom(stats, LV_DPX(6), 0);
         lv_obj_set_style_pad_gap(stats, LV_DPX(2), 0);
         lv_obj_set_style_radius(stats, LV_DPX(6), 0);
-        lv_obj_align(stats, LV_ALIGN_TOP_LEFT, LV_DPX(12), LV_DPX(12));
         controller->stats_items.header = overlay_title(stats, locstr("Performance"), controller);
         lv_obj_set_flex_grow(controller->stats_items.header, 0);
         controller->stats_compact_label = NULL;
@@ -400,8 +438,9 @@ static lv_obj_t *overlay_title(lv_obj_t *parent, const char *title, streaming_co
 
 /* Layout toggle then pin, left to right — also their order in the focus group. */
 static lv_obj_t *stats_header_buttons(lv_obj_t *parent, streaming_controller_t *controller) {
-    bool compact = app_configuration->show_stats_compact;
+    bool compact = app_configuration->stats_style != STATS_STYLE_DETAILED;
     lv_obj_t *row = lv_obj_create(parent);
+    controller->stats_buttons = row;
     lv_obj_remove_style_all(row);
     lv_obj_set_size(row, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
@@ -409,8 +448,10 @@ static lv_obj_t *stats_header_buttons(lv_obj_t *parent, streaming_controller_t *
     // Full-mode buttons draw 5 DPX past their box, and the focus outline 4: space them out, don't clip either
     lv_obj_set_style_pad_gap(row, compact ? LV_DPX(5) : LV_DPX(16), 0);
     lv_obj_add_flag(row, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
-    controller->stats_compact_btn = stats_header_btn(row, controller, compact ? MAT_SYMBOL_OPEN_IN_FULL
-                                                                              : MAT_SYMBOL_CLOSE_FULLSCREEN);
+    /* The next style: the micro pill goes back to the full panel. */
+    bool last = app_configuration->stats_style == STATS_STYLE_MICRO;
+    controller->stats_compact_btn = stats_header_btn(row, controller, last ? MAT_SYMBOL_OPEN_IN_FULL
+                                                                           : MAT_SYMBOL_CLOSE_FULLSCREEN);
     controller->stats_pin = stats_header_btn(row, controller, MAT_SYMBOL_PUSH_PIN);
     return row;
 }
@@ -423,7 +464,7 @@ static lv_obj_t *stats_header_btn(lv_obj_t *parent, streaming_controller_t *cont
     lv_obj_set_style_radius(btn, LV_DPX(4), 0);
     lv_obj_set_style_text_opa(btn, LV_OPA_50, 0);
     lv_obj_set_style_text_opa(btn, LV_OPA_COVER, LV_STATE_CHECKED);
-    if (app_configuration->show_stats_compact) {
+    if (app_configuration->stats_style != STATS_STYLE_DETAILED) {
         lv_obj_set_style_bg_opa(btn, LV_OPA_TRANSP, 0);
         lv_obj_set_style_border_opa(btn, LV_OPA_TRANSP, 0);
         lv_obj_set_style_pad_all(btn, LV_DPX(4), 0);
@@ -459,16 +500,43 @@ lv_coord_t streaming_dock_width(void) {
     return width < LV_DPX(260) ? LV_DPX(260) : width;
 }
 
+/* Places the stats where Settings -> "Statistics position" says. Unpinned, the panel shows
+ * with the menu dock on the right edge, so the right and centre spots leave the dock clear. */
 void streaming_stats_fit(streaming_controller_t *controller) {
     lv_obj_t *stats = controller->stats;
-    if (stats == NULL || !app_configuration->show_stats_compact) {
+    if (stats == NULL) {
         return;
     }
-    if (lv_obj_get_parent(stats) == lv_layer_top()) {
-        lv_obj_set_width(stats, LV_PCT(100));
-    } else {
-        lv_obj_set_width(stats, lv_disp_get_hor_res(lv_disp_get_default()) - streaming_dock_width());
+    bool pinned = lv_obj_get_parent(stats) == lv_layer_top();
+    lv_coord_t dock = pinned ? 0 : streaming_dock_width();
+    int pos = app_configuration->stats_position;
+    if (pos < 0 || pos >= STATS_POS_COUNT) {
+        pos = STATS_POS_TOP_LEFT;
     }
+    bool bottom = pos >= STATS_POS_BOTTOM_LEFT;
+    int column = pos % 3; /* 0 left, 1 centre, 2 right */
+
+    if (app_configuration->stats_style == STATS_STYLE_COMPACT) {
+        if (pinned) {
+            lv_obj_set_width(stats, LV_PCT(100));
+        } else {
+            lv_obj_set_width(stats, lv_disp_get_hor_res(lv_disp_get_default()) - dock);
+        }
+        lv_obj_align(stats, bottom ? LV_ALIGN_BOTTOM_LEFT : LV_ALIGN_TOP_LEFT, 0, 0);
+        return;
+    }
+    if (app_configuration->stats_style == STATS_STYLE_MICRO && controller->stats_buttons != NULL) {
+        if (pinned) {
+            lv_obj_add_flag(controller->stats_buttons, LV_OBJ_FLAG_HIDDEN);
+        } else {
+            lv_obj_clear_flag(controller->stats_buttons, LV_OBJ_FLAG_HIDDEN);
+        }
+    }
+    lv_coord_t margin = app_configuration->stats_style == STATS_STYLE_MICRO ? LV_DPX(8) : LV_DPX(12);
+    static const lv_align_t top[3] = {LV_ALIGN_TOP_LEFT, LV_ALIGN_TOP_MID, LV_ALIGN_TOP_RIGHT};
+    static const lv_align_t low[3] = {LV_ALIGN_BOTTOM_LEFT, LV_ALIGN_BOTTOM_MID, LV_ALIGN_BOTTOM_RIGHT};
+    lv_coord_t x = column == 0 ? margin : column == 1 ? -dock / 2 : -margin - dock;
+    lv_obj_align(stats, bottom ? low[column] : top[column], x, bottom ? -margin : margin);
 }
 
 static void dock_focus_style(lv_obj_t *btn) {
@@ -510,7 +578,7 @@ static lv_obj_t *dock_card(lv_obj_t *parent, streaming_controller_t *controller,
     dock_take_focus(card, controller);
     dock_focus_style(card);
     /* Two per row: half the row minus half the gap. */
-    lv_obj_set_size(card, LV_PCT(48), LV_DPX(84));
+    lv_obj_set_size(card, LV_PCT(48), LV_DPX(72));
     lv_obj_set_style_radius(card, LV_DPX(12), 0);
     lv_obj_set_style_pad_all(card, LV_DPX(10), 0);
     lv_obj_set_style_bg_color(card, lv_color_hex(0x1C2028), 0);
@@ -541,7 +609,7 @@ static lv_obj_t *dock_row_btn(lv_obj_t *parent, streaming_controller_t *controll
     lv_obj_t *btn = lv_btn_create(parent);
     dock_take_focus(btn, controller);
     dock_focus_style(btn);
-    lv_obj_set_size(btn, LV_PCT(100), LV_DPX(52));
+    lv_obj_set_size(btn, LV_PCT(100), LV_DPX(42));
     lv_obj_set_style_radius(btn, LV_DPX(12), 0);
     lv_obj_set_style_pad_hor(btn, LV_DPX(12), 0);
     lv_obj_set_style_pad_gap(btn, LV_DPX(10), 0);

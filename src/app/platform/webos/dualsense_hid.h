@@ -21,7 +21,8 @@ typedef struct dualsense_hid_t dualsense_hid_t;
 /** Open hidraw for this PS5 pad; NULL when no node is reachable. */
 dualsense_hid_t *dualsense_hid_open(SDL_GameController *controller);
 
-void dualsense_hid_close(dualsense_hid_t *ds);
+/** release: first send a report that lets go of the triggers. False when the pad is gone. */
+void dualsense_hid_close(dualsense_hid_t *ds, bool release);
 
 /** The pad's /dev/hidrawN node. */
 const char *dualsense_hid_path(const dualsense_hid_t *ds);

@@ -1,6 +1,7 @@
 #include "app.h"
 #include "app_session.h"
 #include "streaming.controller.h"
+#include "picture_film.h"
 #include "soft_keyboard.h"
 
 #include <SDL.h>
@@ -77,6 +78,9 @@ static void compact_clicked(lv_event_t *e);
 
 static void stats_toggle_compact(void *userdata);
 
+/* Direction of the next stats style change: the quick settings row steps both ways. */
+static int stats_style_step = 1;
+
 static void stats_bind(streaming_controller_t *controller);
 
 static bool stats_btn_focused(streaming_controller_t *controller);
@@ -99,6 +103,8 @@ static bool shortcuts_page_shown(streaming_controller_t *controller);
 
 static void quick_page_show(streaming_controller_t *controller);
 
+static void quick_refresh(streaming_controller_t *controller);
+
 static void quick_page_close(streaming_controller_t *controller);
 
 static void quick_page_hide(streaming_controller_t *controller);
@@ -110,6 +116,10 @@ static void open_quick_settings(lv_event_t *event);
 static void shortcuts_rebuild(streaming_controller_t *controller, int focus_index);
 
 static void dock_navigate(streaming_controller_t *controller, uint32_t key);
+
+static void log_row_clicked(lv_event_t *event);
+
+static void log_changed(void *userdata);
 
 static void streaming_set_stats_pinned(streaming_controller_t *controller, bool pinned);
 
@@ -295,6 +305,20 @@ bool streaming_refresh_stats() {
         } else if (strcmp(audio_ch, "7.1ch") == 0) {
             audio_ch = "7.1";
         }
+
+        if (app_configuration->stats_style == STATS_STYLE_MICRO) {
+            int n = snprintf(stats_line, sizeof(stats_line), "%.0f FPS  %.0f ms", dst->decodedFps, totalMs);
+            if (lossPct >= 0.05f && n > 0 && (size_t) n < sizeof(stats_line)) {
+                snprintf(stats_line + n, sizeof(stats_line) - (size_t) n, "  %.1f%%", lossPct);
+            }
+            lv_label_set_text(controller->stats_compact_label, stats_line);
+            lv_color_t qc = totalMs <= 25.0f ? lv_palette_main(LV_PALETTE_GREEN)
+                          : totalMs <= 30.0f ? lv_palette_main(LV_PALETTE_YELLOW)
+                          : lv_palette_main(LV_PALETTE_RED);
+            lv_obj_set_style_text_color(controller->stats_quality_indicator, qc, 0);
+            return true;
+        }
+        (void) audio_ch;
 
         int len = snprintf(stats_line, sizeof(stats_line),
                            "%dx%d %s%s FPS %.1f "
@@ -577,6 +601,7 @@ static void on_view_created(lv_fragment_t *self, lv_obj_t *view) {
     lv_obj_add_event_cb(controller->vmouse_btn, toggle_vmouse, LV_EVENT_CLICKED, self);
     lv_obj_add_event_cb(controller->shortcuts_btn, open_shortcuts, LV_EVENT_CLICKED, self);
     lv_obj_add_event_cb(controller->stats_btn, stats_card_clicked, LV_EVENT_CLICKED, self);
+    lv_obj_add_event_cb(controller->log_btn, log_row_clicked, LV_EVENT_CLICKED, self);
     lv_obj_add_event_cb(controller->settings_btn, open_quick_settings, LV_EVENT_CLICKED, self);
     controller->shortcuts_group = lv_group_create();
     lv_group_set_wrap(controller->shortcuts_group, false);
@@ -604,6 +629,16 @@ static void on_view_created(lv_fragment_t *self, lv_obj_t *view) {
     controller->notice_label = notice_label;
 
     stats_bind(controller);
+
+    /* The log panel outlives the stream; its close button joins the menu's focus until then. */
+    lv_obj_t *log_close = log_overlay_get_close_btn();
+    if (log_close != NULL) {
+        lv_group_add_obj(controller->group, log_close);
+        lv_obj_add_event_cb(log_close, overlay_key_cb, LV_EVENT_KEY, controller);
+        lv_obj_add_event_cb(log_close, on_cancel_key, LV_EVENT_CANCEL, controller);
+    }
+    log_overlay_set_changed_cb(log_changed, controller);
+    log_changed(controller);
 
 #if TARGET_WEBOS
     if (controller->global->settings.block_tv_app_keys) {
@@ -675,6 +710,14 @@ static void on_delete_obj(lv_fragment_t *self, lv_obj_t *view) {
     }
     if (controller->stats->parent != controller->overlay) {
         lv_obj_del(controller->stats);
+    }
+    log_overlay_set_changed_cb(NULL, NULL);
+    log_overlay_set_right_inset(0);
+    lv_obj_t *log_close = log_overlay_get_close_btn();
+    if (log_close != NULL) {
+        lv_obj_remove_event_cb_with_user_data(log_close, overlay_key_cb, controller);
+        lv_obj_remove_event_cb_with_user_data(log_close, on_cancel_key, controller);
+        lv_group_remove_obj(log_close);
     }
     app_input_set_group(&controller->global->ui.input, NULL);
     lv_group_del(controller->group);
@@ -779,6 +822,7 @@ bool show_overlay(streaming_controller_t *controller) {
 
     /* The game keeps its full size under the dock; only the mouse is handed to the menu. */
     overlay_release_mouse(controller);
+    log_overlay_set_right_inset(streaming_dock_width());
     streaming_stats_fit(controller);
     streaming_refresh_stats();
 
@@ -822,9 +866,11 @@ static void hide_overlay_impl(streaming_controller_t *controller) {
         quick_page_hide(controller);
     }
     /* A pinned panel stays up while playing; don't leave the focus outline on it. */
-    if (stats_btn_focused(controller)) {
+    if (stats_btn_focused(controller) ||
+        lv_group_get_focused(controller->group) == log_overlay_get_close_btn()) {
         lv_group_focus_obj(controller->kbd_btn);
     }
+    log_overlay_set_right_inset(0);
     if (!overlay_showing) {
         return;
     }
@@ -876,20 +922,23 @@ static void overlay_key_cb(lv_event_t *e) {
     }
 }
 
-/* The dock is a small grid: two cards per row, then Settings, then Disconnect / Quit game.
- * The stats panel's two buttons sit "above" it, as they did over the old action bar. */
+/* The dock is a small grid: two cards per row, then Log, Settings, and Disconnect / Quit game.
+ * The stats panel's two buttons sit "above" it, as they did over the old action bar, and the
+ * log's close button "below" it. */
 static void dock_navigate(streaming_controller_t *controller, uint32_t key) {
-    lv_obj_t *rows[5][2] = {
+    lv_obj_t *rows[7][2] = {
             {controller->stats_compact_btn, controller->stats_pin},
             {controller->kbd_btn,           controller->vmouse_btn},
             {controller->shortcuts_btn,     controller->stats_btn},
+            {controller->log_btn,      NULL},
             {controller->settings_btn, NULL},
             {controller->suspend_btn,       controller->quit_btn},
+            {log_overlay_get_close_btn(), NULL},
     };
-    const int row_count = 5;
+    const int row_count = log_overlay_is_enabled() && rows[6][0] != NULL ? 7 : 6;
     lv_obj_t *focused = lv_group_get_focused(controller->group);
     int row = 1, col = 0;
-    for (int r = 0; r < row_count; r++) {
+    for (int r = 0; r < 7; r++) {
         for (int c = 0; c < 2; c++) {
             if (rows[r][c] != NULL && rows[r][c] == focused) {
                 row = r;
@@ -920,7 +969,9 @@ static void dock_navigate(streaming_controller_t *controller, uint32_t key) {
             return;
     }
     /* No stats buttons while the panel is hidden (they would take focus off screen). */
-    if (row == 0 && (controller->stats == NULL || lv_obj_has_flag(controller->stats, LV_OBJ_FLAG_HIDDEN))) {
+    if (row == 0 && (controller->stats == NULL || lv_obj_has_flag(controller->stats, LV_OBJ_FLAG_HIDDEN) ||
+                     (controller->stats_buttons != NULL &&
+                      lv_obj_has_flag(controller->stats_buttons, LV_OBJ_FLAG_HIDDEN)))) {
         row = 1;
     }
     lv_obj_t *target = rows[row][col] != NULL ? rows[row][col] : rows[row][0];
@@ -937,6 +988,29 @@ static void open_shortcuts(lv_event_t *event) {
 static void stats_card_clicked(lv_event_t *event) {
     streaming_controller_t *controller = lv_event_get_user_data(event);
     streaming_set_stats_pinned(controller, !overlay_pinned);
+}
+
+static void log_row_clicked(lv_event_t *event) {
+    (void) event;
+    log_overlay_set_enabled(!log_overlay_is_enabled());
+}
+
+/* Shown, frozen or closed, from the menu, the yellow key, the settings or its own button. */
+static void log_changed(void *userdata) {
+    streaming_controller_t *controller = userdata;
+    if (log_overlay_is_enabled()) {
+        lv_obj_add_state(controller->log_btn, LV_STATE_CHECKED);
+    } else {
+        lv_obj_clear_state(controller->log_btn, LV_STATE_CHECKED);
+        if (lv_group_get_focused(controller->group) == log_overlay_get_close_btn()) {
+            /* Not left on a button that is gone. */
+            lv_group_focus_obj(controller->log_btn);
+            lv_obj_add_state(controller->log_btn, LV_STATE_FOCUS_KEY);
+        }
+    }
+    if (quick_page_shown(controller)) {
+        quick_refresh(controller);
+    }
 }
 
 /* Settings open as a card over the running game; the stream menu keeps blocking game input
@@ -980,11 +1054,13 @@ static void settings_closed_cb(void *userdata) {
 typedef enum {
     QUICK_STATS,
     QUICK_STATS_STYLE,
+    QUICK_STATS_POSITION,
     QUICK_STATS_AT_START,
+    QUICK_LOGS,
     QUICK_MOUSE,
     QUICK_KEYBOARD_LAYOUT,
-    QUICK_LOGS,
 #if TARGET_WEBOS
+    QUICK_PICTURE_METHOD,
     QUICK_PICTURE_BRIGHTNESS,
     QUICK_PICTURE_CONTRAST,
     QUICK_PICTURE_SATURATION,
@@ -1010,6 +1086,23 @@ static const char *quick_text(const char **cache, const char *msgid) {
 
 #define QUICK_TEXT(id) ({ static const char *cache_ = NULL; quick_text(&cache_, id); })
 
+static const char *stats_position_text(int pos) {
+    switch (pos) {
+        case STATS_POS_TOP_CENTER:
+            return QUICK_TEXT(translatable("Top"));
+        case STATS_POS_TOP_RIGHT:
+            return QUICK_TEXT(translatable("Top right"));
+        case STATS_POS_BOTTOM_LEFT:
+            return QUICK_TEXT(translatable("Bottom left"));
+        case STATS_POS_BOTTOM_CENTER:
+            return QUICK_TEXT(translatable("Bottom"));
+        case STATS_POS_BOTTOM_RIGHT:
+            return QUICK_TEXT(translatable("Bottom right"));
+        default:
+            return QUICK_TEXT(translatable("Top left"));
+    }
+}
+
 static const char *quick_on_off(bool on) {
     return on ? QUICK_TEXT(translatable("On")) : QUICK_TEXT(translatable("Off"));
 }
@@ -1020,6 +1113,8 @@ static const char *quick_title(quick_item_t item) {
             return QUICK_TEXT(translatable("Performance statistics"));
         case QUICK_STATS_STYLE:
             return QUICK_TEXT(translatable("Statistics style"));
+        case QUICK_STATS_POSITION:
+            return QUICK_TEXT(translatable("Statistics position"));
         case QUICK_STATS_AT_START:
             return QUICK_TEXT(translatable("Show statistics at start"));
         case QUICK_MOUSE:
@@ -1029,6 +1124,8 @@ static const char *quick_title(quick_item_t item) {
         case QUICK_LOGS:
             return QUICK_TEXT(translatable("On-screen log"));
 #if TARGET_WEBOS
+        case QUICK_PICTURE_METHOD:
+            return QUICK_TEXT(translatable("Picture calibration method"));
         case QUICK_PICTURE_BRIGHTNESS:
             return QUICK_TEXT(translatable("Brightness"));
         case QUICK_PICTURE_CONTRAST:
@@ -1054,8 +1151,13 @@ static void quick_value(streaming_controller_t *controller, quick_item_t item, c
             snprintf(out, len, "%s", quick_on_off(overlay_pinned));
             break;
         case QUICK_STATS_STYLE:
-            snprintf(out, len, "%s", app_configuration->show_stats_compact ? QUICK_TEXT(translatable("Compact"))
-                                                                            : QUICK_TEXT(translatable("Detailed")));
+            snprintf(out, len, "<  %s  >",
+                     app_configuration->stats_style == STATS_STYLE_MICRO ? QUICK_TEXT(translatable("Micro"))
+                     : app_configuration->stats_style == STATS_STYLE_COMPACT ? QUICK_TEXT(translatable("Compact"))
+                     : QUICK_TEXT(translatable("Detailed")));
+            break;
+        case QUICK_STATS_POSITION:
+            snprintf(out, len, "<  %s  >", stats_position_text(app_configuration->stats_position));
             break;
         case QUICK_STATS_AT_START:
             snprintf(out, len, "%s", quick_on_off(app_configuration->show_stats_on_start));
@@ -1075,10 +1177,6 @@ static void quick_value(streaming_controller_t *controller, quick_item_t item, c
         case QUICK_PICTURE_CONTRAST:
         case QUICK_PICTURE_SATURATION:
         case QUICK_PICTURE_TEMPERATURE: {
-            if (!webos_picture_calibration_supported()) {
-                snprintf(out, len, "%s", QUICK_TEXT(translatable("Needs a rooted TV (Homebrew Channel)")));
-                break;
-            }
             int value = item == QUICK_PICTURE_BRIGHTNESS ? app_configuration->picture_brightness
                         : item == QUICK_PICTURE_CONTRAST ? app_configuration->picture_contrast
                         : item == QUICK_PICTURE_SATURATION ? app_configuration->picture_saturation
@@ -1094,6 +1192,15 @@ static void quick_value(streaming_controller_t *controller, quick_item_t item, c
         case QUICK_PICTURE_RESET:
             snprintf(out, len, "%s", QUICK_TEXT(translatable("Back to the TV's own picture")));
             break;
+        case QUICK_PICTURE_METHOD: {
+            const char *method = app_configuration->picture_method == PICTURE_METHOD_TV
+                                 ? QUICK_TEXT(translatable("TV picture settings"))
+                                 : app_configuration->picture_method == PICTURE_METHOD_FILM
+                                   ? QUICK_TEXT(translatable("Film over the video"))
+                                   : QUICK_TEXT(translatable("Automatic"));
+            snprintf(out, len, "<  %s  >", method);
+            break;
+        }
 #endif
         default:
             break;
@@ -1129,9 +1236,19 @@ static void quick_change(streaming_controller_t *controller, quick_item_t item, 
             break;
         case QUICK_STATS_STYLE:
             /* Rebuilds the stats panel; deferred like the panel's own button. */
+            stats_style_step = direction < 0 ? -1 : 1;
             lv_async_call(stats_toggle_compact, controller);
             controller->quick_dirty = true;
             return; /* refreshed by stats_toggle_compact */
+        case QUICK_STATS_POSITION: {
+            int step = direction ? direction : 1;
+            app_configuration->stats_position =
+                    ((app_configuration->stats_position + step) % STATS_POS_COUNT + STATS_POS_COUNT) %
+                    STATS_POS_COUNT;
+            streaming_stats_fit(controller);
+            controller->quick_dirty = true;
+            break;
+        }
         case QUICK_STATS_AT_START:
             app_configuration->show_stats_on_start = !app_configuration->show_stats_on_start;
             controller->quick_dirty = true;
@@ -1159,7 +1276,7 @@ static void quick_change(streaming_controller_t *controller, quick_item_t item, 
         case QUICK_PICTURE_CONTRAST:
         case QUICK_PICTURE_SATURATION:
         case QUICK_PICTURE_TEMPERATURE:
-            if (!webos_picture_calibration_supported() || direction == 0) {
+            if (direction == 0) {
                 return;
             }
             if (item == QUICK_PICTURE_BRIGHTNESS) {
@@ -1172,8 +1289,21 @@ static void quick_change(streaming_controller_t *controller, quick_item_t item, 
                 quick_step_picture(&app_configuration->picture_temperature, direction, PICTURE_TEMPERATURE_LIMIT, 5);
             }
             webos_picture_calibration_update();
+            picture_film_refresh(controller->picture_film);
+            picture_pattern_refresh(controller->picture_pattern);
             controller->quick_dirty = true;
             break;
+        case QUICK_PICTURE_METHOD: {
+            int step = direction ? direction : 1;
+            app_configuration->picture_method =
+                    ((app_configuration->picture_method + step) % PICTURE_METHOD_COUNT + PICTURE_METHOD_COUNT) %
+                    PICTURE_METHOD_COUNT;
+            webos_picture_calibration_update();
+            picture_film_refresh(controller->picture_film);
+            picture_pattern_refresh(controller->picture_pattern);
+            controller->quick_dirty = true;
+            break;
+        }
         case QUICK_PICTURE_RESET:
             if (direction != 0) {
                 return;
@@ -1183,6 +1313,8 @@ static void quick_change(streaming_controller_t *controller, quick_item_t item, 
             app_configuration->picture_saturation = 0;
             app_configuration->picture_temperature = 0;
             webos_picture_calibration_update();
+            picture_film_refresh(controller->picture_film);
+            picture_pattern_refresh(controller->picture_pattern);
             controller->quick_dirty = true;
             break;
 #endif
@@ -1231,6 +1363,16 @@ static void quick_row_key(lv_event_t *e) {
     }
 }
 
+static void quick_row_focused(lv_event_t *e) {
+    quick_row_t *row = lv_event_get_user_data(e);
+#if TARGET_WEBOS
+    bool picture = row->item >= QUICK_PICTURE_METHOD && row->item <= QUICK_PICTURE_RESET;
+#else
+    bool picture = false;
+#endif
+    picture_pattern_show(row->controller->picture_pattern, picture);
+}
+
 static void quick_row_cancel(lv_event_t *e) {
     quick_row_t *row = lv_event_get_user_data(e);
     quick_page_close(row->controller);
@@ -1257,6 +1399,7 @@ static void quick_rebuild(streaming_controller_t *controller, int focus_index) {
         lv_obj_add_event_cb(btn, quick_row_clicked, LV_EVENT_CLICKED, row);
         lv_obj_add_event_cb(btn, quick_row_key, LV_EVENT_KEY, row);
         lv_obj_add_event_cb(btn, quick_row_cancel, LV_EVENT_CANCEL, row);
+        lv_obj_add_event_cb(btn, quick_row_focused, LV_EVENT_FOCUSED, row);
         lv_obj_add_event_cb(btn, quick_row_delete_cb, LV_EVENT_DELETE, row);
     }
     if (focus_index < 0 || focus_index >= QUICK_COUNT) {
@@ -1285,6 +1428,7 @@ static void quick_page_show(streaming_controller_t *controller) {
 /* Leaves the page without coming back to the menu (the game resumes, or the full card opens). */
 static void quick_page_hide(streaming_controller_t *controller) {
     lv_obj_add_flag(controller->page_quick, LV_OBJ_FLAG_HIDDEN);
+    picture_pattern_show(controller->picture_pattern, false);
     lv_obj_clean(controller->quick_list);
     app_input_set_group(&controller->global->ui.input, controller->group);
     if (controller->quick_dirty) {
@@ -1551,11 +1695,6 @@ static void streaming_set_stats_pinned(streaming_controller_t *controller, bool 
     if (pinned) {
         lv_obj_clear_flag(stats, LV_OBJ_FLAG_HIDDEN);
         lv_obj_set_parent(stats, lv_layer_top());
-        if (app_configuration->show_stats_compact) {
-            lv_obj_align(stats, LV_ALIGN_TOP_LEFT, 0, 0);
-        } else {
-            lv_obj_align(stats, LV_ALIGN_TOP_LEFT, LV_DPX(12), LV_DPX(12));
-        }
         lv_obj_add_state(stats, LV_STATE_USER_1);
         lv_obj_add_state(controller->stats_pin, LV_STATE_CHECKED);
         streaming_refresh_stats();
@@ -1591,6 +1730,7 @@ static void pin_clicked(lv_event_t *e) {
 }
 
 static void compact_clicked(lv_event_t *e) {
+    stats_style_step = 1;
     // Rebuilding the panel deletes this button, so wait until its event is done
     lv_async_call(stats_toggle_compact, lv_event_get_user_data(e));
 }
@@ -1602,8 +1742,11 @@ static void stats_toggle_compact(void *userdata) {
     bool hidden = lv_obj_has_flag(old_stats, LV_OBJ_FLAG_HIDDEN);
     bool key_focus = lv_obj_has_state(controller->stats_compact_btn, LV_STATE_FOCUS_KEY);
 
-    // Saved on exit with the other settings, same as the "Compact stats" checkbox
-    app_configuration->show_stats_compact = !app_configuration->show_stats_compact;
+    // Saved on exit with the other settings, same as Settings -> "Statistics style"
+    app_configuration->stats_style =
+            ((app_configuration->stats_style + stats_style_step) % STATS_STYLE_COUNT + STATS_STYLE_COUNT) %
+            STATS_STYLE_COUNT;
+    stats_style_step = 1;
     lv_obj_del(old_stats);
     streaming_stats_create(controller, parent);
     stats_bind(controller);

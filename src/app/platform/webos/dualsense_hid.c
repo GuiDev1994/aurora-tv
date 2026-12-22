@@ -338,15 +338,17 @@ int dualsense_hid_dup_fd(const dualsense_hid_t *ds) {
     return ds != NULL ? fcntl(ds->fd, F_DUPFD_CLOEXEC, 0) : -1;
 }
 
-void dualsense_hid_close(dualsense_hid_t *ds) {
+void dualsense_hid_close(dualsense_hid_t *ds, bool release) {
     if (ds == NULL) {
         return;
     }
     /* Release trigger resistance so the pad is not left stiff after disconnect. */
-    ds->triggers_owned = true;
-    memset(ds->left_effect, 0, sizeof(ds->left_effect));
-    memset(ds->right_effect, 0, sizeof(ds->right_effect));
-    (void) flush_report(ds);
+    if (release) {
+        ds->triggers_owned = true;
+        memset(ds->left_effect, 0, sizeof(ds->left_effect));
+        memset(ds->right_effect, 0, sizeof(ds->right_effect));
+        (void) flush_report(ds);
+    }
     close(ds->fd);
     free(ds);
 }

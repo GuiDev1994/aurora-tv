@@ -16,7 +16,8 @@ int app_font_init(app_fonts_t *fonts, int dpi) {
     app_fontset_t fontset = {
             .small_size = _LV_DPX_CALC(dpi, 14),
             .normal_size = _LV_DPX_CALC(dpi, 16),
-            .large_size = _LV_DPX_CALC(dpi, 19)
+            .large_size = _LV_DPX_CALC(dpi, 19),
+            .tiny_size = _LV_DPX_CALC(dpi, 11)
     };
     app_fontset_t iconfonts = fontset;
     if (!fontset_load_mem(&iconfonts, "MaterialIcons", res_mat_iconfont_data, res_mat_iconfont_size)) {
@@ -66,10 +67,14 @@ int app_font_init(app_fonts_t *fonts, int dpi) {
             fontset.fallback->small_size = fontset.small_size;
             fontset.fallback->normal_size = fontset.normal_size;
             fontset.fallback->large_size = fontset.large_size;
+            fontset.fallback->tiny_size = fontset.tiny_size;
             if (fontset_load_fc(fontset.fallback, font)) {
                 fontset.normal->fallback = fontset.fallback->normal;
                 fontset.large->fallback = fontset.fallback->large;
                 fontset.small->fallback = fontset.fallback->small;
+                if (fontset.tiny) {
+                    fontset.tiny->fallback = fontset.fallback->tiny;
+                }
             } else {
                 free(fontset.fallback);
                 fontset.fallback = NULL;
@@ -109,6 +114,12 @@ static bool fontset_load_fc(app_fontset_t *set, FcPattern *font) {
         lv_ft_info_t ft_info_sm = {.name=(char *) file, .style = FT_FONT_STYLE_NORMAL, .weight = set->small_size};
         if (lv_ft_font_init(&ft_info_sm)) {
             set->small = ft_info_sm.font;
+        }
+        if (set->tiny_size > 0) {
+            lv_ft_info_t ft_info_tiny = {.name=(char *) file, .style = FT_FONT_STYLE_NORMAL, .weight = set->tiny_size};
+            if (lv_ft_font_init(&ft_info_tiny)) {
+                set->tiny = ft_info_tiny.font;
+            }
         }
         return true;
     }
@@ -153,11 +164,17 @@ static void fontset_destroy_fonts(app_fontset_t *fontset) {
     lv_ft_font_destroy(fontset->large);
     lv_ft_font_destroy(fontset->normal);
     lv_ft_font_destroy(fontset->small);
+    if (fontset->tiny) {
+        lv_ft_font_destroy(fontset->tiny);
+    }
     app_fontset_t *fallback = fontset->fallback;
     if (fallback) {
         lv_ft_font_destroy(fallback->large);
         lv_ft_font_destroy(fallback->normal);
         lv_ft_font_destroy(fallback->small);
+        if (fallback->tiny) {
+            lv_ft_font_destroy(fallback->tiny);
+        }
         free(fallback);
     }
 }

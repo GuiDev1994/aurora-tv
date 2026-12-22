@@ -94,19 +94,41 @@ void testControllerTouchpadUnknownMode() {
     remove("settings_unknown_tmp.ini");
 }
 
+static int readControllerLayout(const char *ini) {
+    FILE *fp = fopen("settings_layout_tmp.ini", "w");
+    TEST_ASSERT_NOT_NULL(fp);
+    fputs(ini, fp);
+    fclose(fp);
+
+    app_settings_t loaded;
+    settings_initialize(&loaded, settings.conf_dir);
+    char *ini_backup = loaded.ini_path;
+    loaded.ini_path = "settings_layout_tmp.ini";
+    TEST_ASSERT_TRUE(settings_read(&loaded));
+    loaded.ini_path = ini_backup;
+    int layout = loaded.controller_layout;
+    settings_clear(&loaded);
+    remove("settings_layout_tmp.ini");
+    return layout;
+}
+
+void testControllerLayout() {
+    TEST_ASSERT_EQUAL_INT(CONTROLLER_LAYOUT_AUTO, settings.controller_layout);
+    TEST_ASSERT_EQUAL_INT(CONTROLLER_LAYOUT_NINTENDO, readControllerLayout("controller_layout = 3\n"));
+    TEST_ASSERT_EQUAL_INT(CONTROLLER_LAYOUT_AUTO, readControllerLayout("controller_layout = 9\n"));
+    /* v1.6.0: Xbox was only the default, PlayStation was picked by hand. */
+    TEST_ASSERT_EQUAL_INT(CONTROLLER_LAYOUT_AUTO, readControllerLayout("controller_glyphs = 0\n"));
+    TEST_ASSERT_EQUAL_INT(CONTROLLER_LAYOUT_PLAYSTATION, readControllerLayout("controller_glyphs = 1\n"));
+}
+
 void testSyncRefreshRate() {
 #if defined(TARGET_WEBOS)
-    settings.use_ntsc_refresh = true;
+    /* Presets send integer fps (the NTSC option is gone). */
     settings.stream.fps = 120;
     settings.client_refresh_rate_x100 = 11988;
     settings_sync_refresh_rate(&settings);
     TEST_ASSERT_EQUAL_INT(120, settings.stream.fps);
-    TEST_ASSERT_EQUAL_INT(11988, settings.client_refresh_rate_x100);
-    settings.client_refresh_rate_x100 = 0;
-    settings.stream.fps = 60;
-    settings_sync_refresh_rate(&settings);
-    TEST_ASSERT_EQUAL_INT(60, settings.stream.fps);
-    TEST_ASSERT_EQUAL_INT(5994, settings.client_refresh_rate_x100);
+    TEST_ASSERT_EQUAL_INT(0, settings.client_refresh_rate_x100);
 #else
     /* What the Custom FPS dialog stores for 119.88: rounded fps plus the exact rate. */
     settings.stream.fps = 120;
@@ -141,18 +163,7 @@ void testReconcileRefreshRate() {
     TEST_ASSERT_EQUAL_INT(144, settings.stream.fps);
 
 #if defined(TARGET_WEBOS)
-    settings.use_ntsc_refresh = true;
-    settings.stream.fps = 120;
-    settings.client_refresh_rate_x100 = 0;
-    settings_reconcile_refresh_rate(&settings);
-    TEST_ASSERT_EQUAL_INT(11988, settings.client_refresh_rate_x100);
-
-    settings.stream.fps = 60;
-    settings_reconcile_refresh_rate(&settings);
-    TEST_ASSERT_EQUAL_INT(5994, settings.client_refresh_rate_x100);
-
-    /* NTSC off → integer presets clear fractional rate */
-    settings.use_ntsc_refresh = false;
+    /* Integer presets clear the fractional rate. */
     settings.stream.fps = 120;
     settings.client_refresh_rate_x100 = 11988;
     settings_reconcile_refresh_rate(&settings);
@@ -163,35 +174,17 @@ void testReconcileRefreshRate() {
     settings_reconcile_refresh_rate(&settings);
     TEST_ASSERT_EQUAL_INT(0, settings.client_refresh_rate_x100);
 
-    /* Custom fractional (not auto-NTSC) preserved with NTSC off */
-    settings.use_ntsc_refresh = false;
+    /* A Custom FPS rate is kept until a preset is picked. */
     settings.stream.fps = 120;
     settings.client_refresh_rate_x100 = 11994;
     settings_reconcile_refresh_rate(&settings);
     TEST_ASSERT_EQUAL_INT(11994, settings.client_refresh_rate_x100);
-
-    /* Custom preserved with NTSC on */
-    settings.use_ntsc_refresh = true;
-    settings.stream.fps = 120;
-    settings.client_refresh_rate_x100 = 11994;
-    settings_reconcile_refresh_rate(&settings);
-    TEST_ASSERT_EQUAL_INT(11994, settings.client_refresh_rate_x100);
-
-    /* Preset apply forces NTSC or integer */
-    settings.use_ntsc_refresh = true;
-    settings.stream.fps = 120;
-    settings.client_refresh_rate_x100 = 11994;
-    settings_apply_ntsc_preset_refresh(&settings, 120);
-    TEST_ASSERT_EQUAL_INT(11988, settings.client_refresh_rate_x100);
-
-    settings.use_ntsc_refresh = false;
     settings_apply_ntsc_preset_refresh(&settings, 120);
     TEST_ASSERT_EQUAL_INT(0, settings.client_refresh_rate_x100);
 #endif
 }
 
-void testDefaultNtscAndSmoothFlags() {
-    TEST_ASSERT_FALSE(settings.use_ntsc_refresh);
+void testDefaultRefreshRate() {
 #if defined(TARGET_WEBOS)
     TEST_ASSERT_EQUAL_INT(0, settings.client_refresh_rate_x100);
 #endif
@@ -303,10 +296,11 @@ int main() {
     RUN_TEST(testWriteINI);
     RUN_TEST(testControllerTouchpadDefaults);
     RUN_TEST(testControllerTouchpadUnknownMode);
+    RUN_TEST(testControllerLayout);
     RUN_TEST(testSyncRefreshRate);
     RUN_TEST(testReconcileRefreshRate);
     RUN_TEST(testNtscRefreshRateMapping);
-    RUN_TEST(testDefaultNtscAndSmoothFlags);
+    RUN_TEST(testDefaultRefreshRate);
     RUN_TEST(testIdrRefreshIntervalMsDefaultAndClamp);
     RUN_TEST(testLauncherGridRowsDefaultRoundTripAndRange);
     RUN_TEST(testMigratesLegacyMoonlightIni);

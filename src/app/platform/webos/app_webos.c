@@ -49,6 +49,7 @@ static bool parse_ui_locale_json(const char *payload) {
                 }
             }
         }
+        j_release(&root);
     }
     if (parser) {
         jdomparser_release(&parser);
@@ -155,6 +156,7 @@ app_launch_params_t *app_handle_launch(app_t *app, int argc, char *argv[]) {
         }
         free(id_str);
     }
+    j_release(&params_obj);
     jdomparser_release(&parser);
     return params;
 }
@@ -179,7 +181,8 @@ static bool luna_get_string(const char *uri, const char *payload, const char *ob
     jschema_info_init(&schema_info, jschema_all(), NULL, NULL);
     jdomparser_ref parser = jdomparser_create(&schema_info, 0);
     if (jdomparser_feed(parser, reply, (int) strlen(reply)) && jdomparser_end(parser)) {
-        jvalue_ref value = jdomparser_get_result(parser);
+        jvalue_ref root = jdomparser_get_result(parser);
+        jvalue_ref value = root;
         if (object_key != NULL) {
             value = jobject_get(value, j_cstr_to_buffer(object_key));
         }
@@ -193,6 +196,7 @@ static bool luna_get_string(const char *uri, const char *payload, const char *ob
                 found = true;
             }
         }
+        j_release(&root);
     }
     jdomparser_release(&parser);
     free(reply);

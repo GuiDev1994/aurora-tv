@@ -6,6 +6,9 @@ typedef struct app_fontset_t {
     int small_size;
     int normal_size;
     int large_size;
+    /** Text fonts only (NULL in the icon set): labels that must fit a fixed box, like keyboard caps. */
+    int tiny_size;
+    lv_font_t *tiny;
     lv_font_t *small;
     lv_font_t *normal;
     lv_font_t *large;

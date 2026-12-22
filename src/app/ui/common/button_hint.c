@@ -29,13 +29,37 @@ static const face_t ps_faces[] = {
         {"Triangle", 0x40D9A8},
 };
 
-static bool playstation(void) {
-    return app_configuration != NULL && app_configuration->controller_glyphs == CONTROLLER_GLYPHS_PLAYSTATION;
+/* A Switch Pro Controller's buttons are all the same colour. */
+#define NINTENDO_FACE 0xF2F4F8
+#define NEUTRAL_RING 0x4B5060
+
+static controller_family_t family(void) {
+    if (app_configuration == NULL) {
+        return CONTROLLER_FAMILY_XBOX;
+    }
+    return controller_family_resolve(app_configuration->controller_layout,
+                                     global != NULL ? global->input.last_used_family : CONTROLLER_FAMILY_XBOX);
 }
 
-/* The face button at the position that does this (Swap ABXY puts B where A was, and so on). */
+controller_family_t button_hint_family(void) {
+    return family();
+}
+
+bool button_hint_labels_crossed(void) {
+    return global != NULL && controller_labels_crossed(family(), global->input.last_used_gamepad >= 0,
+                                                       global->input.last_used_family);
+}
+
+/* Swap ABXY puts B where A was, and so on. Labels that differ from SDL's names do the same, and
+ * both at once cancel out. */
+static bool faces_crossed(void) {
+    bool swapped = app_configuration != NULL && app_configuration->swap_abxy;
+    return swapped != button_hint_labels_crossed();
+}
+
+/* The face button whose label does this. */
 static ui_button_t physical_button(ui_button_t button) {
-    if (app_configuration == NULL || !app_configuration->swap_abxy) {
+    if (!faces_crossed()) {
         return button;
     }
     switch (button) {
@@ -52,21 +76,29 @@ static ui_button_t physical_button(ui_button_t button) {
     }
 }
 
+/* Name of a bumper or Start in a layout. */
+static const char *cap_name(controller_family_t layout, ui_button_t button) {
+    static const char *const names[][3] = {
+            [CONTROLLER_FAMILY_XBOX] = {"LB", "RB", "Start"},
+            [CONTROLLER_FAMILY_PLAYSTATION] = {"L1", "R1", "Options"},
+            [CONTROLLER_FAMILY_NINTENDO] = {"L", "R", "+"},
+    };
+    return names[layout][button - UI_BUTTON_LB];
+}
+
 const char *button_hint_name(ui_button_t button) {
-    bool ps = playstation();
+    controller_family_t layout = family();
     button = physical_button(button);
     switch (button) {
         case UI_BUTTON_A:
         case UI_BUTTON_B:
         case UI_BUTTON_X:
         case UI_BUTTON_Y:
-            return ps ? ps_faces[button].letter : xbox_faces[button].letter;
+            return layout == CONTROLLER_FAMILY_PLAYSTATION ? ps_faces[button].letter : xbox_faces[button].letter;
         case UI_BUTTON_LB:
-            return ps ? "L1" : "LB";
         case UI_BUTTON_RB:
-            return ps ? "R1" : "RB";
         case UI_BUTTON_START:
-            return ps ? "Options" : "Start";
+            return cap_name(layout, button);
         default:
             return "";
     }
@@ -127,12 +159,12 @@ static void fill_diagonal(lv_draw_ctx_t *ctx, lv_coord_t ax, lv_coord_t ay, lv_c
     fill_polygon(ctx, p, 4, color);
 }
 
-static void draw_ps_symbol(lv_draw_ctx_t *ctx, const lv_area_t *area, ui_button_t button, lv_color_t color) {
+static void draw_ps_symbol(lv_draw_ctx_t *ctx, const lv_area_t *area, ui_button_t button, lv_color_t color,
+                           lv_color_t bg) {
     lv_coord_t size = lv_area_get_width(area);
     lv_coord_t cx = (lv_coord_t) ((area->x1 + area->x2) / 2), cy = (lv_coord_t) ((area->y1 + area->y2) / 2);
     lv_coord_t r = (lv_coord_t) (size * 24 / 100);
     lv_coord_t stroke = (lv_coord_t) LV_MAX(2, size / 10);
-    lv_color_t bg = lv_color_hex(CAP_BG);
     if (r <= stroke) {
         return;
     }
@@ -195,16 +227,19 @@ static void cap_draw(lv_event_t *e) {
         circle.x2 = (lv_coord_t) (circle.x1 + size - 1);
         circle.y1 = (lv_coord_t) (area.y1 + (lv_area_get_height(&area) - size) / 2);
         circle.y2 = (lv_coord_t) (circle.y1 + size - 1);
-        bool ps = playstation();
-        lv_color_t color = lv_color_hex(ps ? ps_faces[button].color : xbox_faces[button].color);
+        controller_family_t layout = family();
+        bool ps = layout == CONTROLLER_FAMILY_PLAYSTATION;
+        bool nintendo = layout == CONTROLLER_FAMILY_NINTENDO;
+        lv_color_t color = lv_color_hex(ps ? ps_faces[button].color
+                                           : nintendo ? NINTENDO_FACE : xbox_faces[button].color);
         rect.radius = LV_RADIUS_CIRCLE;
         rect.bg_color = lv_color_hex(CAP_BG);
         rect.border_width = LV_DPX(2);
-        rect.border_color = ps ? lv_color_hex(0x4B5060) : color;
+        rect.border_color = ps || nintendo ? lv_color_hex(NEUTRAL_RING) : color;
         rect.border_opa = LV_OPA_COVER;
         lv_draw_rect(ctx, &rect, &circle);
         if (ps) {
-            draw_ps_symbol(ctx, &circle, button, color);
+            draw_ps_symbol(ctx, &circle, button, color, lv_color_hex(CAP_BG));
         } else {
             draw_text(ctx, &circle, font, color, xbox_faces[button].letter);
         }
@@ -216,27 +251,40 @@ static void cap_draw(lv_event_t *e) {
     }
 }
 
-/* Wide enough for the longer name of either layout, so switching never needs a relayout. */
+void button_hint_draw_face(lv_draw_ctx_t *ctx, const lv_area_t *circle, int face, bool lit, const lv_font_t *font) {
+    if (face < 0 || face > 3) {
+        return;
+    }
+    controller_family_t layout = family();
+    bool ps = layout == CONTROLLER_FAMILY_PLAYSTATION;
+    bool nintendo = layout == CONTROLLER_FAMILY_NINTENDO;
+    lv_color_t color = lv_color_hex(ps ? ps_faces[face].color : nintendo ? NINTENDO_FACE : xbox_faces[face].color);
+    lv_color_t bg = lit ? lv_color_mix(color, lv_color_hex(CAP_BG), LV_OPA_50) : lv_color_hex(CAP_BG);
+    lv_draw_rect_dsc_t rect;
+    lv_draw_rect_dsc_init(&rect);
+    rect.bg_opa = LV_OPA_COVER;
+    rect.radius = LV_RADIUS_CIRCLE;
+    rect.bg_color = bg;
+    rect.border_width = lit ? LV_DPX(4) : LV_DPX(2);
+    rect.border_color = lit ? lv_color_white() : ps || nintendo ? lv_color_hex(NEUTRAL_RING) : color;
+    rect.border_opa = LV_OPA_COVER;
+    lv_draw_rect(ctx, &rect, circle);
+    if (ps) {
+        draw_ps_symbol(ctx, circle, (ui_button_t) face, lit ? lv_color_white() : color, bg);
+    } else {
+        draw_text(ctx, circle, font, lit ? lv_color_white() : color, xbox_faces[face].letter);
+    }
+}
+
+/* Wide enough for the longest name in any layout, so switching never needs a relayout. */
 static lv_coord_t cap_width(const lv_font_t *font, ui_button_t button, lv_coord_t height) {
     if (button <= UI_BUTTON_Y) {
         return height;
     }
-    const char *names[2];
-    switch (button) {
-        case UI_BUTTON_LB:
-            names[0] = "LB", names[1] = "L1";
-            break;
-        case UI_BUTTON_RB:
-            names[0] = "RB", names[1] = "R1";
-            break;
-        default:
-            names[0] = "Start", names[1] = "Options";
-            break;
-    }
     lv_coord_t widest = 0;
-    for (int i = 0; i < 2; i++) {
+    for (int i = CONTROLLER_FAMILY_XBOX; i <= CONTROLLER_FAMILY_NINTENDO; i++) {
         lv_point_t size;
-        lv_txt_get_size(&size, names[i], font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        lv_txt_get_size(&size, cap_name((controller_family_t) i, button), font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
         widest = LV_MAX(widest, size.x);
     }
     return (lv_coord_t) (widest + LV_DPX(12));
@@ -265,6 +313,16 @@ void button_hint_refresh_all(void) {
     lv_obj_invalidate(lv_disp_get_layer_sys(disp));
 }
 
+void button_hint_sync(void) {
+    static int drawn = -1;
+    int wanted = ((int) family() << 1) | (faces_crossed() ? 1 : 0);
+    if (wanted == drawn) {
+        return;
+    }
+    drawn = wanted;
+    button_hint_refresh_all();
+}
+
 lv_obj_t *button_hint_bar_create(lv_obj_t *parent) {
     lv_obj_t *bar = lv_obj_create(parent);
     lv_obj_remove_style_all(bar);
@@ -276,7 +334,7 @@ lv_obj_t *button_hint_bar_create(lv_obj_t *parent) {
     return bar;
 }
 
-void button_hint_bar_add(lv_obj_t *bar, ui_button_t button, const char *label) {
+lv_obj_t *button_hint_bar_add(lv_obj_t *bar, ui_button_t button, const char *label) {
     lv_obj_t *item = lv_obj_create(bar);
     lv_obj_remove_style_all(item);
     lv_obj_clear_flag(item, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
@@ -290,4 +348,5 @@ void button_hint_bar_add(lv_obj_t *bar, ui_button_t button, const char *label) {
     lv_obj_set_style_text_font(text, lv_theme_get_font_small(bar), 0);
     lv_obj_set_style_text_color(text, lv_color_hex(HINT_TEXT), 0);
     lv_label_set_text(text, label);
+    return text;
 }

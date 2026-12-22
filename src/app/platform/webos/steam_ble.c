@@ -113,6 +113,7 @@ static void list_add(addr_list_t *list, const char *addr, size_t len) {
     memcpy(list->addr[list->count++], normalized, ADDR_LEN);
 }
 
+/* The caller owns the result as well as the parser: j_release() it, then jdomparser_release(). */
 static jvalue_ref parse_json(const char *json, jdomparser_ref *parser) {
     JSchemaInfo schema;
     jschema_info_init(&schema, jschema_all(), NULL, NULL);
@@ -165,15 +166,17 @@ static void scan_bt_status(addr_list_t *out) {
             list_add(out, addr.m_str, (size_t) addr.m_len);
         }
     }
+    j_release(&root);
     jdomparser_release(&parser);
 }
 
-/* Bluetooth (Bus=0005) input nodes from Valve, in case the service names the controller differently. */
-static void scan_input_devices(addr_list_t *out) {
+/* Bluetooth (Bus=0005) input nodes from Valve. True if there is any, with or without an address. */
+static bool scan_input_devices(addr_list_t *out) {
     FILE *f = fopen("/proc/bus/input/devices", "r");
     if (f == NULL) {
-        return;
+        return false;
     }
+    bool any = false;
     char line[512];
     bool valve_bt = false;
     while (fgets(line, sizeof(line), f) != NULL) {
@@ -181,11 +184,13 @@ static void scan_input_devices(addr_list_t *out) {
             valve_bt = false;
         } else if (strncmp(line, "I: Bus=0005", 11) == 0) {
             valve_bt = strstr(line, VALVE_VENDOR) != NULL;
+            any |= valve_bt;
         } else if (valve_bt && strncmp(line, "U: Uniq=", 8) == 0) {
             list_add(out, line + 8, strcspn(line + 8, " \r\n"));
         }
     }
     fclose(f);
+    return any;
 }
 
 /*
@@ -240,6 +245,7 @@ static bool reply_ok(const char *json, char *error, size_t error_len) {
         raw_buffer buf = jstring_get_fast(text);
         snprintf(error, error_len, "%.*s", (int) buf.m_len, buf.m_str);
     }
+    j_release(&root);
     jdomparser_release(&parser);
     return ok;
 }
@@ -331,6 +337,7 @@ static bool on_connect_message(steam_pad_t *pad, const char *json) {
         pad->mtu_done = true;
         commons_log_info("SteamBLE", "Steam Controller %s: MTU exchanged", pad->addr);
     }
+    j_release(&root);
     jdomparser_release(&parser);
     return ok;
 }
@@ -441,8 +448,11 @@ static void *watch_proc(void *arg) {
         if (scan) {
             scanned = now;
             addr_list_t found = {.count = 0};
-            scan_bt_status(&found);
-            scan_input_devices(&found);
+            /* Ask the Bluetooth service only with a Valve controller there. This ran every 3 s
+             * for everyone, all the time Aurora was open. */
+            if (scan_input_devices(&found)) {
+                scan_bt_status(&found);
+            }
             update_pads(state, &found);
         }
         for (int i = 0; i < MAX_PADS && !atomic_load(&state->stop); i++) {

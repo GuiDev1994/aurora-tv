@@ -842,14 +842,6 @@ msgstr "Silenciar el PC durante la transmisión"
 msgid "Quit the game when the stream ends"
 msgstr "Cerrar el juego al terminar la transmisión"
 
-#: src/app/ui/settings/panes/host.pane.c:30
-msgid "Keep trying to connect after Wake-on-LAN"
-msgstr "Seguir intentando conectar tras Wake-on-LAN"
-
-#: src/app/ui/settings/panes/host.pane.c:32
-msgid "After sending the wake packet, keep retrying until the computer answers, for up to two minutes."
-msgstr "Tras enviar el paquete de encendido, seguir reintentando hasta que el ordenador responda, durante un máximo de dos minutos."
-
 #: src/app/ui/settings/panes/host.pane.c:31
 msgid "Resume a running game automatically"
 msgstr "Reanudar automáticamente un juego en curso"
@@ -1283,8 +1275,8 @@ msgstr "¿Eliminar el atajo «%s»?"
 msgid "Game options"
 msgstr "Opciones del juego"
 
-msgid "DualSense haptics and speaker"
-msgstr "Hápticos y altavoz del DualSense"
+msgid "DualSense features"
+msgstr "Funciones del DualSense"
 
 msgid ""
 "Waveform haptics and controller speaker audio from Vibepollo, for a DualSense "
@@ -1392,5 +1384,38 @@ msgstr "Intro"
 msgid "Controller layout"
 msgstr "Distribución del mando"
 
-msgid "The button icons in menus, hints and the on-screen keyboard."
-msgstr "Los iconos de los botones en los menús, las indicaciones y el teclado en pantalla."
+msgid "Gamepad settings"
+msgstr "Ajustes del mando"
+
+msgid "Button test"
+msgstr "Prueba de botones"
+
+msgid "Test all buttons"
+msgstr "Probar todos los botones"
+
+msgid "Automatic"
+msgstr "Automático"
+
+#: src/app/ui/launcher/apps.controller.c
+msgid "Loading games..."
+msgstr "Cargando juegos..."
+
+#: src/app/ui/launcher/apps.controller.c
+msgid "The wake packet could not be sent. Connect once with the computer on, so Aurora learns its network address, and try again."
+msgstr "No se ha podido enviar el paquete de encendido. Conéctese una vez con el ordenador encendido, para que Aurora conozca su dirección de red, e inténtelo de nuevo."
+
+#: src/app/ui/launcher/apps.controller.c
+msgid "The computer did not answer within two minutes. Check that Wake-on-LAN is enabled on it."
+msgstr "El ordenador no ha respondido en dos minutos. Compruebe que Wake-on-LAN está activado en él."
+
+#: src/app/ui/settings/panes/host.pane.c
+msgid "Reconnect automatically after Wake"
+msgstr "Reconectar automáticamente tras encender"
+
+#: src/app/ui/settings/panes/host.pane.c
+msgid "After \"Wake\", keep trying until the computer answers, for up to two minutes."
+msgstr "Tras «Encender», sigue intentándolo hasta que el ordenador responda, durante un máximo de dos minutos."
+
+#: src/app/ui/launcher/apps.controller.c
+msgid "The computer is starting up. This can take a minute. Press \"Retry\" to connect."
+msgstr "El ordenador se está encendiendo. Puede tardar un minuto. Pulse «Reintentar» para conectar."

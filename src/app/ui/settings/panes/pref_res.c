@@ -73,7 +73,7 @@ lv_obj_t *pref_dropdown_res(lv_obj_t *parent, int native_w, int native_h, int ma
     bool using_custom = true;
 
     // built-in resolutions + 1 native resolution + 1 custom resolution
-    pref_dropdown_int_pair_entry_t *entries = lv_mem_alloc(8 * sizeof(pref_dropdown_int_pair_entry_t));
+    pref_dropdown_int_pair_entry_t *entries = lv_mem_alloc(9 * sizeof(pref_dropdown_int_pair_entry_t));
     int num_entries = 0;
 
     char label_buf[32];

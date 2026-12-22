@@ -7,6 +7,7 @@
 #include <SDL_version.h>
 #include "config.h"
 #include "gamecontrollerdb_updater.h"
+#include "controller_layout.h"
 
 #include "lvgl.h"
 #include "lvgl/input/lv_drv_sdl_key.h"
@@ -59,8 +60,21 @@ typedef struct app_gamepad_state_t {
     /** Last rumble the host asked for, held back while waveform haptics own the actuators. */
     unsigned short rumble_low, rumble_high;
     bool rumble_held;
+    /** Hotplugged pad: DualSense feedback (own hidraw fd, Bluetooth audio reports) waits until
+     * extras_due, so its writes do not land while SDL is still bringing the pad up. */
+    bool extras_pending;
+    uint32_t extras_due;
 #endif
 } app_gamepad_state_t;
+
+/* A pad that showed up half-formed (no mapping yet, too few axes) is opened again shortly. */
+typedef struct app_gamepad_retry_t {
+    SDL_JoystickID instance_id; /* -1 when free */
+    uint8_t attempts;
+    uint32_t due;
+} app_gamepad_retry_t;
+
+#define APP_GAMEPAD_RETRY_SLOTS 4
 
 typedef struct app_input_t {
     struct app_t *app;
@@ -70,6 +84,13 @@ typedef struct app_input_t {
     app_gamepad_state_t gamepads[16];
     size_t gamepads_count;
     short activeGamepadMask;
+    /** The controller used last (-1: none connected), and its family for the button icons.
+     *  The family outlives the controller, so the icons stay put when it goes to sleep. */
+    SDL_JoystickID last_used_gamepad;
+    controller_family_t last_used_family;
+    /** True while app_input_scan_gamepads runs: pads present before are opened in full at once. */
+    bool scanning;
+    app_gamepad_retry_t retries[APP_GAMEPAD_RETRY_SLOTS];
     /* What the stream asked for; held back while the window is unfocused. */
     bool mouse_grab;
     bool focused;

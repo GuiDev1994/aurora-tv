@@ -1109,7 +1109,7 @@ msgstr ""
 msgid "CPU / RAM"
 msgstr ""
 
-msgid "DualSense haptics and speaker"
+msgid "DualSense features"
 msgstr ""
 
 msgid ""
@@ -1224,5 +1224,46 @@ msgstr ""
 msgid "Controller layout"
 msgstr ""
 
-msgid "The button icons in menus, hints and the on-screen keyboard."
+msgid "Gamepad settings"
+msgstr ""
+
+msgid "Button test"
+msgstr ""
+
+msgid "Test all buttons"
+msgstr ""
+
+msgid "Automatic"
+msgstr ""
+
+#: src/app/ui/launcher/apps.controller.c
+msgid "Waking computer"
+msgstr ""
+
+#: src/app/ui/launcher/apps.controller.c
+msgid "Waiting for the computer to finish starting up. This can take a minute."
+msgstr ""
+
+#: src/app/ui/launcher/apps.controller.c
+msgid "Loading games..."
+msgstr ""
+
+#: src/app/ui/launcher/apps.controller.c
+msgid "The wake packet could not be sent. Connect once with the computer on, so Aurora learns its network address, and try again."
+msgstr ""
+
+#: src/app/ui/launcher/apps.controller.c
+msgid "The computer did not answer within two minutes. Check that Wake-on-LAN is enabled on it."
+msgstr ""
+
+#: src/app/ui/settings/panes/host.pane.c
+msgid "Reconnect automatically after Wake"
+msgstr ""
+
+#: src/app/ui/settings/panes/host.pane.c
+msgid "After \"Wake\", keep trying until the computer answers, for up to two minutes."
+msgstr ""
+
+#: src/app/ui/launcher/apps.controller.c
+msgid "The computer is starting up. This can take a minute. Press \"Retry\" to connect."
 msgstr ""

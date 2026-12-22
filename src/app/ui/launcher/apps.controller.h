@@ -42,10 +42,23 @@ typedef struct {
 
     lv_obj_t *quit_progress;
 
-    // Set while auto-retrying after Wake-on-LAN: the timer polls the host until it answers or
-    // wake_retry_deadline passes. Both are cleared together by wake_retry_stop().
+    /** Text under the spinner. The strings are translated once per view. */
+    lv_obj_t *apploadlabel;
+    const char *str_connecting, *str_loading;
+    /** Spinner and elapsed time on the "Waking computer" screen. */
+    lv_obj_t *wake_row, *wake_elapsed;
+
+    // Set from the moment "Wake" is pressed: the timer updates the elapsed time and polls the host
+    // until it answers or WAKE_RETRY_TIMEOUT_MS passes. Cleared by wake_retry_stop().
     lv_timer_t *wake_retry_timer;
-    uint32_t wake_retry_deadline;
+    uint32_t wake_retry_started, wake_poll_last;
+    bool wake_poll_active;
+    /** "Reconnect automatically after Wake" as it was when Wake was pressed. */
+    bool wake_auto;
+    /** "Retry" was pressed and the host has not answered yet. */
+    bool connecting;
+    /** Why the last wake failed, shown on the Offline screen. NULL if there is nothing to say. */
+    const char *wake_note;
 
     appitem_styles_t appitem_style;
     int col_count;

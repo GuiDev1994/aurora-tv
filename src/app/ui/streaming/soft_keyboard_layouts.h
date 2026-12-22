@@ -38,6 +38,7 @@ typedef struct {
     uint8_t row;
     uint8_t x;           /* left edge, in quarters of a key */
     uint8_t width;       /* in quarters of a key */
+    uint8_t height;      /* rows it spans; 0 = 1 (keypad Enter and +, ABNT2 Enter span 2) */
 } soft_kbd_key_t;
 
 static const soft_kbd_key_t soft_kbd_us_keys[] = {
@@ -99,7 +100,7 @@ static const soft_kbd_key_t soft_kbd_us_keys[] = {
     {"7", "7", 0x67, 0, KBD_ACT_KEY, 2, 76, 4},
     {"8", "8", 0x68, 0, KBD_ACT_KEY, 2, 80, 4},
     {"9", "9", 0x69, 0, KBD_ACT_KEY, 2, 84, 4},
-    {"+", "+", 0x6b, 0, KBD_ACT_KEY, 2, 88, 4},
+    {"+", "+", 0x6b, 0, KBD_ACT_KEY, 2, 88, 4, 2},
     {"Caps", "Caps", 0x14, 0, KBD_ACT_CAPS, 3, 0, 7},
     {"a", "A", 0x41, 0, KBD_ACT_LETTER, 3, 7, 4},
     {"s", "S", 0x53, 0, KBD_ACT_LETTER, 3, 11, 4},
@@ -132,7 +133,7 @@ static const soft_kbd_key_t soft_kbd_us_keys[] = {
     {"1", "1", 0x61, 0, KBD_ACT_KEY, 4, 76, 4},
     {"2", "2", 0x62, 0, KBD_ACT_KEY, 4, 80, 4},
     {"3", "3", 0x63, 0, KBD_ACT_KEY, 4, 84, 4},
-    {"Enter", "Enter", 0x0d, 0, KBD_ACT_KEY, 4, 88, 4},
+    {"Enter", "Enter", 0x0d, 0, KBD_ACT_KEY, 4, 88, 4, 2},
     {"Ctrl", "Ctrl", 0xa2, 0, KBD_ACT_CTRL, 5, 0, 5},
     {"Win", "Win", 0x5b, 0, KBD_ACT_WIN, 5, 5, 5},
     {"Alt", "Alt", 0xa4, 0, KBD_ACT_ALT, 5, 10, 5},
@@ -145,9 +146,8 @@ static const soft_kbd_key_t soft_kbd_us_keys[] = {
     {"\xe2\x86\x92", "\xe2\x86\x92", 0x27, 0, KBD_ACT_KEY, 5, 70, 4},
     {"0", "0", 0x60, 0, KBD_ACT_KEY, 5, 76, 8},
     {".", ".", 0x6e, 0, KBD_ACT_KEY, 5, 84, 4},
-    {"Enter", "Enter", 0x0d, 0, KBD_ACT_KEY, 5, 88, 4},
 };
-static const uint8_t soft_kbd_us_rows[] = {0, 17, 38, 59, 75, 92, 105};
+static const uint8_t soft_kbd_us_rows[] = {0, 17, 38, 59, 75, 92, 104};
 static const soft_kbd_key_t soft_kbd_abnt2_keys[] = {
     {"Esc", "Esc", 0x1b, 0, KBD_ACT_KEY, 0, 0, 4},
     {"F1", "F1", 0x70, 0, KBD_ACT_KEY, 0, 8, 4},
@@ -200,7 +200,7 @@ static const soft_kbd_key_t soft_kbd_abnt2_keys[] = {
     {"p", "P", 0x50, 0, KBD_ACT_LETTER, 2, 42, 4},
     {"\xc2\xb4", "`", 0xdb, 0, KBD_ACT_KEY, 2, 46, 4},
     {"[", "{", 0xdd, 0, KBD_ACT_KEY, 2, 50, 4},
-    {"Enter", "Enter", 0x0d, 0, KBD_ACT_KEY, 2, 54, 6},
+    {"Enter", "Enter", 0x0d, 0, KBD_ACT_KEY, 2, 55, 5, 2},
     {"Del", "Del", 0x2e, 0, KBD_ACT_KEY, 2, 62, 4},
     {"End", "End", 0x23, 0, KBD_ACT_KEY, 2, 66, 4},
     {"PgDn", "PgDn", 0x22, 0, KBD_ACT_KEY, 2, 70, 4},
@@ -221,7 +221,6 @@ static const soft_kbd_key_t soft_kbd_abnt2_keys[] = {
     {"\xc3\xa7", "\xc3\x87", 0xba, 0, KBD_ACT_LETTER, 3, 43, 4},
     {"~", "^", 0xde, 0, KBD_ACT_KEY, 3, 47, 4},
     {"]", "}", 0xdc, 0, KBD_ACT_KEY, 3, 51, 4},
-    {"Enter", "Enter", 0x0d, 0, KBD_ACT_KEY, 3, 55, 5},
     {"4", "4", 0x64, 0, KBD_ACT_KEY, 3, 76, 4},
     {"5", "5", 0x65, 0, KBD_ACT_KEY, 3, 80, 4},
     {"6", "6", 0x66, 0, KBD_ACT_KEY, 3, 84, 4},
@@ -244,7 +243,7 @@ static const soft_kbd_key_t soft_kbd_abnt2_keys[] = {
     {"1", "1", 0x61, 0, KBD_ACT_KEY, 4, 76, 4},
     {"2", "2", 0x62, 0, KBD_ACT_KEY, 4, 80, 4},
     {"3", "3", 0x63, 0, KBD_ACT_KEY, 4, 84, 4},
-    {"Enter", "Enter", 0x0d, 0, KBD_ACT_KEY, 4, 88, 4},
+    {"Enter", "Enter", 0x0d, 0, KBD_ACT_KEY, 4, 88, 4, 2},
     {"Ctrl", "Ctrl", 0xa2, 0, KBD_ACT_CTRL, 5, 0, 5},
     {"Win", "Win", 0x5b, 0, KBD_ACT_WIN, 5, 5, 5},
     {"Alt", "Alt", 0xa4, 0, KBD_ACT_ALT, 5, 10, 5},
@@ -257,9 +256,8 @@ static const soft_kbd_key_t soft_kbd_abnt2_keys[] = {
     {"\xe2\x86\x92", "\xe2\x86\x92", 0x27, 0, KBD_ACT_KEY, 5, 70, 4},
     {"0", "0", 0x60, 0, KBD_ACT_KEY, 5, 76, 8},
     {",", ",", 0x6e, 0, KBD_ACT_KEY, 5, 84, 4},
-    {"Enter", "Enter", 0x0d, 0, KBD_ACT_KEY, 5, 88, 4},
 };
-static const uint8_t soft_kbd_abnt2_rows[] = {0, 17, 38, 59, 77, 96, 109};
+static const uint8_t soft_kbd_abnt2_rows[] = {0, 17, 38, 59, 76, 95, 107};
 
 #define SOFT_KBD_ROWS 6
 #define SOFT_KBD_UNITS 92 /* quarters across every row */

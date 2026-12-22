@@ -181,7 +181,12 @@ typedef struct {
     char luna_payload[2048];
 
     /* Counters, logged when the card closes. */
-    uint32_t hap_rx, spk_rx, dropped, trimmed, xruns, busy, sent, caught_up;
+    uint32_t hap_rx, spk_rx, dropped, trimmed, xruns, busy, sent, caught_up, waited;
+    /* Speaker diagnostics: blocks the network lost (sequence jumps), lane restarts, and our
+     * estimate of the pad's FIFO in reports (sent minus played): its low point and how many
+     * times it would have run dry (each one a cut). */
+    uint32_t spk_gaps, spk_restarts, pad_starved;
+    int pad_fifo, pad_fifo_min;
 } ds_audio_t;
 
 static pthread_mutex_t registry_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -404,15 +409,20 @@ static void reset_streams(ds_audio_t *dev) {
 
 static void log_counters(ds_audio_t *dev, const char *why) {
     if (dev->bluetooth) {
-        commons_log_info("DualSense", "Pad %d Bluetooth audio %s: haptics rx %u, speaker rx %u, reports sent %u, "
-                                      "busy %u, catch-up %u, dropped %u, trimmed %u%s",
-                         dev->slot, why, dev->hap_rx, dev->spk_rx, dev->sent, dev->busy, dev->caught_up, dev->dropped,
-                         dev->trimmed, dev->luna ? " (Bluetooth service)" : " (hidraw)");
+        /* Two short lines: the on-screen log cuts long ones off. */
+        commons_log_info("DualSense", "Pad %d BT %s: spk rx %u, hap rx %u, sent %u, busy %u%s", dev->slot, why,
+                         dev->spk_rx, dev->hap_rx, dev->sent, dev->busy, dev->luna ? " (service)" : " (hidraw)");
+        commons_log_info("DualSense", "Pad %d BT: waited %u, catch-up %u, lost %u, restarts %u, pad FIFO min %d, "
+                                      "dry %u, dropped %u", dev->slot, dev->waited, dev->caught_up, dev->spk_gaps,
+                         dev->spk_restarts, dev->pad_fifo_min, dev->pad_starved, dev->dropped + dev->trimmed);
+        dev->spk_gaps = dev->spk_restarts = dev->pad_starved = 0;
+        dev->pad_fifo_min = dev->pad_fifo;
     } else {
         commons_log_info("DualSense", "Pad %d audio %s: haptics rx %u, speaker rx %u, dropped %u, trimmed %u, xruns %u",
                          dev->slot, why, dev->hap_rx, dev->spk_rx, dev->dropped, dev->trimmed, dev->xruns);
     }
     dev->hap_rx = dev->spk_rx = dev->dropped = dev->trimmed = dev->xruns = dev->busy = dev->sent = dev->caught_up = 0;
+    dev->waited = 0;
 }
 
 static void *writer_main(void *arg) {
@@ -552,14 +562,18 @@ static void bt_haptic_report(ds_audio_t *dev, const uint8_t *samples, uint8_t *r
  * speaker is mono, so both channels carry the L+R mix whichever one it plays. */
 static bool bt_encode_speaker(ds_audio_t *dev, const int16_t *speaker512, uint8_t *encoded) {
     int16_t pcm[BT_OPUS_FRAMES * 2];
+    /* One steady step of 512/480 host frames per output sample, so the step across report
+     * boundaries matches the one inside. Stretching each report to touch both its ends (the
+     * old 511/479 step) put a timing kink at every boundary, 94 times a second, heard as a
+     * rough, broken sound. The last output sample sits at host frame 510.93: 511 is enough. */
     for (int i = 0; i < BT_OPUS_FRAMES; i++) {
-        int num = i * (BT_HOST_FRAMES - 1);
-        int idx = num / (BT_OPUS_FRAMES - 1);
-        int frac = num % (BT_OPUS_FRAMES - 1);
+        int num = i * BT_HOST_FRAMES;
+        int idx = num / BT_OPUS_FRAMES;
+        int frac = num % BT_OPUS_FRAMES;
         int next = idx + 1 < BT_HOST_FRAMES ? idx + 1 : BT_HOST_FRAMES - 1;
         int a = speaker512[idx * 2] + speaker512[idx * 2 + 1];
         int b = speaker512[next * 2] + speaker512[next * 2 + 1];
-        int mono = (a * (BT_OPUS_FRAMES - 1 - frac) + b * frac) / (2 * (BT_OPUS_FRAMES - 1));
+        int mono = (a * (BT_OPUS_FRAMES - frac) + b * frac) / (2 * BT_OPUS_FRAMES);
         pcm[i * 2] = pcm[i * 2 + 1] = (int16_t) mono;
     }
     /* CBR lands on 200 bytes by itself; a short frame is padded, a failed one stays zero. */
@@ -933,6 +947,10 @@ static void *writer_bt_main(void *arg) {
     /* The speaker lane: on while blocks keep coming, live once its pre-fill went out. */
     bool spk_was_on = false, spk_live = false;
     int prefill_left = 0;
+    /* Speaker reports skipped because the host's blocks were late; repaid as they arrive. */
+    int spk_owed = 0;
+    bool pad_playing = false; /* the pad got its first report of this burst */
+    uint64_t last_log_ms = 0;
     int64_t next_tick = 0;
     int16_t host[BT_HOST_FRAMES * 2];
     int16_t speaker[BT_HOST_FRAMES * 2];
@@ -950,6 +968,7 @@ static void *writer_bt_main(void *arg) {
             have_pending = false;
             spk_was_on = spk_live = false;
             prefill_left = 0;
+            spk_owed = 0;
             while (!dev->stop && dev->hap.count == 0 && dev->spk.count == 0) {
                 pthread_cond_wait(&dev->cond, &dev->lock);
             }
@@ -961,6 +980,7 @@ static void *writer_bt_main(void *arg) {
                 continue;
             }
             active = true;
+            last_log_ms = now_ms();
             next_tick = mono_ns();
             commons_log_info("DualSense", "Pad %d Bluetooth audio started", dev->slot);
         }
@@ -1012,6 +1032,7 @@ static void *writer_bt_main(void *arg) {
         if (!spk_on) {
             spk_live = false;
             prefill_left = 0;
+            spk_owed = 0;
             have_pending = false;
         } else if (!spk_live && (dev->spk.count >= BT_SPEAKER_PREFILL * BT_HOST_FRAMES ||
                                  now - dev->spk_last_rx_ms >= BT_SPEAKER_QUIET_MS)) {
@@ -1020,9 +1041,26 @@ static void *writer_bt_main(void *arg) {
             spk_live = true;
             dev->spk_primed = true;
             prefill_left = BT_SPEAKER_PREFILL - 1;
+            dev->spk_restarts++;
+            pad_playing = false;
+            dev->pad_fifo = 0;
+            dev->pad_fifo_min = 0;
         }
 
         int base = 1, reports = 0;
+        if (!spk_live) {
+            pad_playing = false;
+        } else if (pad_playing) {
+            /* The pad played one report per elapsed period since the last tick. */
+            dev->pad_fifo -= 1 + skipped;
+            if (dev->pad_fifo < 0) {
+                dev->pad_starved++;
+                dev->pad_fifo = 0;
+            }
+            if (dev->pad_fifo < dev->pad_fifo_min) {
+                dev->pad_fifo_min = dev->pad_fifo;
+            }
+        }
         if (spk_live) {
             size_t queued = dev->spk.count;
             /* Two per tick only while the pre-fill drains. Later depth is clock drift, not
@@ -1031,7 +1069,19 @@ static void *writer_bt_main(void *arg) {
                 prefill_left--;
                 base = 2;
             }
-            reports = bt_reports_for_tick(base, skipped, queued);
+            bool burst_on = now - dev->spk_last_rx_ms < BT_SPEAKER_QUIET_MS;
+            if (!have_pending && queued < BT_HOST_FRAMES && burst_on) {
+                /* The host's next blocks are late (they come every 5 ms, a report takes 10.67):
+                 * a report now would carry a run of zeros the pad plays as a click. Send none
+                 * and let the pad's FIFO (the pre-fill) play on; the report is owed and goes
+                 * out as an extra once the blocks arrive. */
+                if (spk_owed < BT_SPEAKER_PREFILL) {
+                    spk_owed++;
+                }
+                dev->waited++;
+            } else {
+                reports = bt_reports_for_tick(base, skipped + spk_owed, queued);
+            }
         }
 
         bool was_haptics = haptics_on;
@@ -1058,8 +1108,13 @@ static void *writer_bt_main(void *arg) {
                 if (result == BT_SENT) {
                     have_pending = false;
                     dev->sent++;
+                    dev->pad_fifo++;
+                    pad_playing = true;
                     if (i >= base) {
                         dev->caught_up++;
+                        if (spk_owed > 0) {
+                            spk_owed--;
+                        }
                     }
                 } else if (result == BT_BUSY) {
                     dev->busy++; /* kept: it goes first next tick */
@@ -1090,6 +1145,10 @@ static void *writer_bt_main(void *arg) {
         }
         if (!active) {
             log_counters(dev, "idle");
+        } else if (now - last_log_ms >= 10000) {
+            /* Long bursts (a game that keeps the speaker on) would otherwise log nothing. */
+            log_counters(dev, "running");
+            last_log_ms = now;
         }
     }
     pthread_mutex_unlock(&dev->lock);
@@ -1413,6 +1472,9 @@ void dualsense_audio_push_speaker(int slot, uint64_t owner, uint32_t generation,
             if (dev->spk_have_seq && (int32_t) (sequence - dev->spk_seq) <= 0) {
                 dev->dropped++;
             } else {
+                if (dev->spk_have_seq && sequence - dev->spk_seq > 1) {
+                    dev->spk_gaps += sequence - dev->spk_seq - 1;
+                }
                 dev->spk_have_seq = true;
                 dev->spk_seq = sequence;
                 dev->spk_rx++;

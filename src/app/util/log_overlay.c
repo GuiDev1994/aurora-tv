@@ -2,6 +2,8 @@
 
 #include "app.h"
 #include "app_settings.h"
+#include "lvgl/font/material_icons_regular_symbols.h"
+#include "lvgl/theme/lv_theme_moonlight.h"
 #include "lvgl/theme/lv_theme_moonlight_colors.h"
 #include "stream/session.h"
 #include "stream/video/session_video.h"
@@ -32,6 +34,10 @@ static int frozen_count = 0;
 
 static lv_obj_t *panel = NULL;
 static lv_obj_t *label = NULL;
+static lv_obj_t *close_btn = NULL;
+static lv_coord_t right_inset = 0;
+static void (*changed_cb)(void *userdata) = NULL;
+static void *changed_userdata = NULL;
 static lv_timer_t *refresh_timer = NULL;
 static Uint32 last_heartbeat_ms = 0;
 
@@ -40,6 +46,9 @@ static int last_repeat = 0;
 static Uint32 last_idr_ms = 0;
 
 static void ensure_ui(void);
+static void place_panel(void);
+static void notify_changed(void);
+static void close_clicked(lv_event_t *e);
 static void rebuild_label_text(void);
 static void set_panel_visible(bool visible);
 static void apply_live(void);
@@ -76,6 +85,9 @@ static bool tag_priority(const char *tag) {
            || strcmp(tag, "APP") == 0
            || strcmp(tag, "Video") == 0
            || strcmp(tag, "Input") == 0
+           /* DualSense audio counters and the Frame timing log are info lines worth seeing. */
+           || strcmp(tag, "DualSense") == 0
+           || strcmp(tag, "Pacing") == 0
            || strcmp(tag, "Log") == 0;
 }
 
@@ -228,7 +240,7 @@ static void rebuild_label_text(void) {
     lv_label_set_text(label, text);
     if (panel != NULL && lv_obj_is_valid(panel)) {
         lv_obj_update_layout(panel);
-        lv_obj_align(panel, LV_ALIGN_BOTTOM_MID, 0, 0);
+        lv_obj_align(panel, LV_ALIGN_BOTTOM_LEFT, 0, 0);
         lv_obj_move_foreground(panel);
     }
     dirty = 0;
@@ -258,6 +270,7 @@ static void destroy_ui(void) {
         }
         panel = NULL;
         label = NULL;
+        close_btn = NULL;
     }
 }
 
@@ -268,6 +281,7 @@ static void ensure_ui(void) {
     }
     panel = NULL;
     label = NULL;
+    close_btn = NULL;
 
     lv_obj_t *parent = lv_layer_sys();
     if (parent == NULL) {
@@ -279,9 +293,10 @@ static void ensure_ui(void) {
 
     panel = lv_obj_create(parent);
     lv_obj_remove_style_all(panel);
-    lv_obj_set_width(panel, LV_PCT(100));
     lv_obj_set_height(panel, LV_SIZE_CONTENT);
-    lv_obj_align(panel, LV_ALIGN_BOTTOM_MID, 0, 0);
+    lv_obj_set_flex_flow(panel, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_column(panel, LV_DPX(10), 0);
+    place_panel();
     lv_obj_set_style_bg_color(panel, ml_color_hex(ML_COLOR_BG), 0);
     lv_obj_set_style_bg_opa(panel, LV_OPA_90, 0);
     lv_obj_set_style_pad_left(panel, LV_DPX(10), 0);
@@ -293,12 +308,49 @@ static void ensure_ui(void) {
     lv_obj_add_flag(panel, LV_OBJ_FLAG_HIDDEN);
 
     label = lv_label_create(panel);
-    lv_obj_set_width(label, LV_PCT(100));
+    lv_obj_set_flex_grow(label, 1);
     lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
     lv_obj_set_style_text_color(label, ml_color_hex(ML_COLOR_TEXT), 0);
     lv_obj_set_style_text_font(label, lv_theme_get_font_small(panel), 0);
     lv_obj_set_style_text_line_space(label, LV_DPX(0), 0);
     lv_label_set_text(label, "");
+
+    close_btn = lv_btn_create(panel);
+    if (lv_obj_get_group(close_btn) != NULL) {
+        lv_group_remove_obj(close_btn);
+    }
+    lv_obj_set_style_radius(close_btn, LV_DPX(4), 0);
+    lv_obj_set_style_pad_all(close_btn, LV_DPX(4), 0);
+    lv_obj_set_style_bg_color(close_btn, lv_color_hex(0x2A303B), 0);
+    lv_obj_set_style_bg_opa(close_btn, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(close_btn, LV_DPX(2), 0);
+    lv_obj_set_style_border_color(close_btn, lv_color_hex(0x3B82F6), 0);
+    lv_obj_set_style_border_opa(close_btn, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_opa(close_btn, LV_OPA_COVER, LV_STATE_FOCUS_KEY);
+    lv_obj_set_style_outline_width(close_btn, 0, LV_STATE_FOCUS_KEY);
+    lv_obj_set_style_shadow_width(close_btn, 0, 0);
+    lv_obj_set_ext_click_area(close_btn, LV_DPX(8));
+    lv_obj_add_event_cb(close_btn, close_clicked, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *icon = lv_label_create(close_btn);
+    lv_obj_set_style_text_font(icon, lv_theme_moonlight_get_iconfont_small(close_btn), 0);
+    lv_obj_set_style_text_color(icon, lv_color_white(), 0);
+    lv_label_set_text_static(icon, MAT_SYMBOL_CLOSE);
+}
+
+static void place_panel(void) {
+    lv_obj_set_width(panel, lv_disp_get_hor_res(lv_disp_get_default()) - right_inset);
+    lv_obj_align(panel, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+}
+
+static void notify_changed(void) {
+    if (changed_cb != NULL) {
+        changed_cb(changed_userdata);
+    }
+}
+
+static void close_clicked(lv_event_t *e) {
+    (void) e;
+    apply_off();
 }
 
 static void refresh_timer_cb(lv_timer_t *t) {
@@ -334,6 +386,7 @@ static void apply_live(void) {
         app_configuration->show_logs = true;
     }
     push_line_fmt("Log", "Live started");
+    notify_changed();
 }
 
 static void apply_off(void) {
@@ -346,6 +399,7 @@ static void apply_off(void) {
     if (app_configuration) {
         app_configuration->show_logs = false;
     }
+    notify_changed();
 }
 
 void log_overlay_init(void) {
@@ -416,6 +470,22 @@ log_overlay_state_t log_overlay_get_state(void) {
 
 bool log_overlay_is_enabled(void) {
     return state != LOG_OVERLAY_OFF;
+}
+
+void log_overlay_set_changed_cb(void (*cb)(void *userdata), void *userdata) {
+    changed_cb = cb;
+    changed_userdata = userdata;
+}
+
+void log_overlay_set_right_inset(lv_coord_t inset) {
+    right_inset = inset;
+    if (panel != NULL && lv_obj_is_valid(panel)) {
+        place_panel();
+    }
+}
+
+lv_obj_t *log_overlay_get_close_btn(void) {
+    return close_btn != NULL && lv_obj_is_valid(close_btn) ? close_btn : NULL;
 }
 
 void log_overlay_set_enabled(bool enabled) {

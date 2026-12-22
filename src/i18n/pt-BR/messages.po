@@ -1034,8 +1034,8 @@ msgstr "Excluir o atalho \"%s\"?"
 msgid "Game options"
 msgstr "Opções do jogo"
 
-msgid "DualSense haptics and speaker"
-msgstr "Vibração háptica e alto-falante do DualSense"
+msgid "DualSense features"
+msgstr "Recursos do DualSense"
 
 msgid ""
 "Waveform haptics and controller speaker audio from Vibepollo, for a DualSense "
@@ -1143,5 +1143,46 @@ msgstr "Enter"
 msgid "Controller layout"
 msgstr "Layout do controle"
 
-msgid "The button icons in menus, hints and the on-screen keyboard."
-msgstr "Os ícones dos botões nos menus, nas dicas e no teclado na tela."
+msgid "Gamepad settings"
+msgstr "Configurações do controle"
+
+msgid "Button test"
+msgstr "Teste de botões"
+
+msgid "Test all buttons"
+msgstr "Testar todos os botões"
+
+msgid "Automatic"
+msgstr "Automático"
+
+#: src/app/ui/launcher/apps.controller.c
+msgid "Waking computer"
+msgstr "Ligando o computador"
+
+#: src/app/ui/launcher/apps.controller.c
+msgid "Waiting for the computer to finish starting up. This can take a minute."
+msgstr "Aguardando o computador terminar de iniciar. Isso pode levar um minuto."
+
+#: src/app/ui/launcher/apps.controller.c
+msgid "Loading games..."
+msgstr "Carregando jogos..."
+
+#: src/app/ui/launcher/apps.controller.c
+msgid "The wake packet could not be sent. Connect once with the computer on, so Aurora learns its network address, and try again."
+msgstr "Não foi possível enviar o pacote para ligar o computador. Conecte uma vez com ele ligado, para o Aurora aprender o endereço de rede, e tente de novo."
+
+#: src/app/ui/launcher/apps.controller.c
+msgid "The computer did not answer within two minutes. Check that Wake-on-LAN is enabled on it."
+msgstr "O computador não respondeu em dois minutos. Verifique se o Wake-on-LAN está ativado nele."
+
+#: src/app/ui/settings/panes/host.pane.c
+msgid "Reconnect automatically after Wake"
+msgstr "Reconectar automaticamente depois de acordar"
+
+#: src/app/ui/settings/panes/host.pane.c
+msgid "After \"Wake\", keep trying until the computer answers, for up to two minutes."
+msgstr "Depois de \"Acordar\", continua tentando até o computador responder, por até dois minutos."
+
+#: src/app/ui/launcher/apps.controller.c
+msgid "The computer is starting up. This can take a minute. Press \"Retry\" to connect."
+msgstr "O computador está ligando. Isso pode levar um minuto. Pressione \"Tentar novamente\" para conectar."
