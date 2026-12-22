@@ -14,10 +14,12 @@ target_sources(moonlight-lib PRIVATE
         streaming/streaming.view.c
         streaming/streaming.controller.c
         streaming/soft_keyboard.c
+        streaming/picture_film.c
         streaming/hints.c
         help/help.dialog.c
         common/progress_dialog.c
         common/button_hint.c
+        common/gamepad_tester.c
         streaming/shortcut_editor.c
         )
 add_subdirectory(settings)

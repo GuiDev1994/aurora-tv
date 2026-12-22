@@ -1,5 +1,6 @@
 #include "worker.h"
 #include "app.h"
+#include "errors.h"
 #include "logging.h"
 #include "../pclist.h"
 #include "../priv.h"
@@ -7,33 +8,47 @@
 #include "wol.h"
 
 #include <errno.h>
+#include <stdlib.h>
 #include <SDL.h>
 
+/* A single broadcast can get lost, on Wi-Fi above all. */
+#define WOL_PACKET_COUNT 3
+#define WOL_PACKET_INTERVAL_MS 300
+
+/**
+ * Only sends the wake request. The launcher polls the host meanwhile (wake_retry_tick), so this
+ * must not wait for it: it used to probe for up to 15 s, and nothing showed on screen until then.
+ */
 int worker_wol(worker_context_t *context) {
     const pclist_t *node = pcmanager_node(context->manager, &context->uuid);
     if (node == NULL) {
-        pcmanager_unlock(context->manager);
         return ENOENT;
     }
-    SERVER_DATA *server = node->server;
-    GS_CLIENT gs = app_gs_client_new(context->app);
+    const SERVER_DATA *server = node->server;
     if (server->wake_method == WAKE_METHOD_HTTP && server->wake_url && server->wake_url[0]) {
-        gs_http_wake(gs, server->wake_url);
-    } else {
-        wol_broadcast(server->mac);
+        char *url = strdup(server->wake_url);
+        GS_CLIENT gs = app_gs_client_new(context->app);
+        /* Not repeated, as the URL may toggle something. Its answer says little about the PC. */
+        int ret = gs_http_wake(gs, url);
+        commons_log_info("WoL", "HTTP wake returned %d", ret);
+        gs_destroy(gs);
+        free(url);
+        return GS_OK;
     }
-    Uint32 timeout = SDL_GetTicks() + 15000;
-    int ret;
-    while (!SDL_TICKS_PASSED(SDL_GetTicks(), timeout)) {
-        PSERVER_DATA tmpserver = serverdata_new();
-        ret = gs_get_status(gs, tmpserver, strdup(server->serverInfo.address), server->extPort, false);
-        serverdata_free(tmpserver);
-        commons_log_debug("WoL", "gs_get_status returned %d, errno=%d", (int) ret, errno);
-        if (ret == 0 || errno == ECONNREFUSED) {
-            break;
+    if (server->mac == NULL) {
+        return GS_FAILED;
+    }
+    /* Copied: the launcher's polls can replace the server data between two packets. */
+    char *mac = strdup(server->mac);
+    int ret = GS_FAILED;
+    for (int i = 0; i < WOL_PACKET_COUNT; i++) {
+        if (i > 0) {
+            SDL_Delay(WOL_PACKET_INTERVAL_MS);
         }
-        SDL_Delay(3000);
+        if (wol_broadcast(mac) == 0) {
+            ret = GS_OK;
+        }
     }
-    gs_destroy(gs);
+    free(mac);
     return ret;
 }

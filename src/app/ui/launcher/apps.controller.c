@@ -108,6 +108,10 @@ static void wake_retry_stop(apps_fragment_t *controller);
 
 static void wake_retry_tick(lv_timer_t *timer);
 
+static void wake_poll_cb(int result, const char *error, const uuidstr_t *uuid, void *userdata);
+
+static void show_waking(apps_fragment_t *controller);
+
 static void update_grid_config(apps_fragment_t *controller);
 
 static int apps_grid_columns(int rows);
@@ -138,7 +142,7 @@ static lv_gridview_data_change_t *apps_list_detect_change(const apploader_list_t
 
 static void applist_key_up_to_topbar(lv_event_t *event);
 
-static void show_progress(apps_fragment_t *fragment);
+static void show_progress(apps_fragment_t *fragment, const char *text);
 
 static void show_ok(apps_fragment_t *fragment);
 
@@ -171,7 +175,9 @@ const lv_fragment_class_t apps_controller_class = {
 
 // Wake-on-LAN only starts the machine; the streaming service takes a while longer to listen.
 // Poll for up to two minutes so a cold boot completes without the user pressing Retry.
-#define WAKE_RETRY_INTERVAL_MS 3000
+#define WAKE_RETRY_TICK_MS 500
+/* Pause between the end of one poll and the next. An offline host takes up to 5 s to time out. */
+#define WAKE_RETRY_INTERVAL_MS 2000
 #define WAKE_RETRY_TIMEOUT_MS 120000
 
 static const char *action_labels_offline[] = {translatable("Wake"), translatable("Retry"), ""};
@@ -252,6 +258,11 @@ static lv_obj_t *apps_view(lv_fragment_t *self, lv_obj_t *container) {
     lv_obj_add_flag(appload, LV_OBJ_FLAG_EVENT_BUBBLE);
     lv_obj_set_size(appload, lv_dpx(60), lv_dpx(60));
     lv_obj_center(appload);
+    controller->str_connecting = locstr("Connecting...");
+    controller->str_loading = locstr("Loading games...");
+    lv_obj_t *apploadlabel = controller->apploadlabel = lv_label_create(view);
+    lv_label_set_text_static(apploadlabel, controller->str_connecting);
+    lv_obj_align(apploadlabel, LV_ALIGN_CENTER, 0, lv_dpx(60));
 
     lv_obj_t *apperror = controller->apperror = lv_obj_create(view);
     lv_obj_add_flag(apperror, LV_OBJ_FLAG_EVENT_BUBBLE);
@@ -264,6 +275,22 @@ static lv_obj_t *apps_view(lv_fragment_t *self, lv_obj_t *container) {
     lv_obj_set_style_text_font(errortitle, lv_theme_get_font_large(apperror), 0);
     lv_obj_t *errorlabel = controller->errorhint = lv_label_create(apperror);
     lv_obj_set_width(errorlabel, LV_PCT(100));
+    lv_obj_t *wake_row = controller->wake_row = lv_obj_create(apperror);
+    lv_obj_remove_style_all(wake_row);
+    lv_obj_add_flag(wake_row, LV_OBJ_FLAG_EVENT_BUBBLE | LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_size(wake_row, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(wake_row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(wake_row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_ver(wake_row, LV_DPX(12), 0);
+    lv_obj_set_style_pad_column(wake_row, LV_DPX(14), 0);
+    lv_obj_t *wake_spinner = lv_spinner_create(wake_row, 1000, 60);
+    /* Only decoration: keep it out of the group the theme may have added it to. */
+    lv_group_remove_obj(wake_spinner);
+    lv_obj_set_size(wake_spinner, LV_DPX(40), LV_DPX(40));
+    lv_obj_set_style_arc_width(wake_spinner, LV_DPX(5), LV_PART_MAIN);
+    lv_obj_set_style_arc_width(wake_spinner, LV_DPX(5), LV_PART_INDICATOR);
+    controller->wake_elapsed = lv_label_create(wake_row);
+    lv_label_set_text(controller->wake_elapsed, "0:00");
     lv_obj_t *errordetail = controller->errordetail = lv_label_create(apperror);
     lv_obj_set_style_border_width(errordetail, LV_DPX(2), 0);
     lv_obj_set_style_border_opa(errordetail, LV_OPA_50, 0);
@@ -469,6 +496,11 @@ static void on_host_updated(const uuidstr_t *uuid, void *userdata) {
     if (!uuidstr_t_equals_t(&controller->uuid, uuid)) { return; }
     const SERVER_STATE *state = pcmanager_state(pcmanager, uuid);
     if (state == NULL) { return; }
+    if (state->code & SERVER_STATE_ONLINE) {
+        wake_retry_stop(controller);
+        controller->wake_note = NULL;
+        controller->connecting = false;
+    }
     if (state->code == SERVER_STATE_AVAILABLE) {
         apploader_load(controller->apploader);
     }
@@ -486,29 +518,27 @@ static void host_info_cb(int result, const char *error, const uuidstr_t *uuid, v
     apps_fragment_t *controller = current_instance;
     if (controller == NULL) { return; }
     if (!uuidstr_t_equals_t(&controller->uuid, uuid)) { return; }
+    const bool was_connecting = controller->connecting;
+    controller->connecting = false;
     if (!controller->base.managed->obj_created) { return; }
     lv_btnmatrix_clear_btn_ctrl_all(controller->actions, LV_BTNMATRIX_CTRL_DISABLED);
+    if (was_connecting) {
+        update_view_state(controller);
+    }
 }
 
 static void send_wol_cb(int result, const char *error, const uuidstr_t *uuid, void *userdata) {
+    LV_UNUSED(error);
     LV_UNUSED(userdata);
     apps_fragment_t *controller = current_instance;
     if (controller == NULL) { return; }
     if (!uuidstr_t_equals_t(&controller->uuid, uuid)) { return; }
-    if (!controller->base.managed->obj_created) { return; }
-    lv_btnmatrix_clear_btn_ctrl_all(controller->actions, LV_BTNMATRIX_CTRL_DISABLED);
-    const SERVER_STATE *state = pcmanager_state(pcmanager, &controller->uuid);
-    if (state == NULL) { return; }
-    if (state->code & SERVER_STATE_ONLINE) { return; }
-    if (app_configuration->wol_keep_retrying) {
-        // The result is deliberately ignored here. worker_wol reports its last failed probe, which
-        // after a cold boot is usually just its own short window expiring, and ECONNREFUSED means
-        // the machine is up but the streaming service is not listening yet. Both mean keep waiting.
-        wake_retry_start(controller);
-        return;
-    }
-    if (result != GS_OK) { return; }
-    pcmanager_request_update(pcmanager, &controller->uuid, host_info_cb, NULL);
+    // The waking screen is already up. Only a packet that could not be sent ends it early.
+    if (result == GS_OK || controller->wake_retry_timer == NULL) { return; }
+    wake_retry_stop(controller);
+    controller->wake_note = locstr("The wake packet could not be sent. Connect once with the computer on, so "
+                                   "Aurora learns its network address, and try again.");
+    update_view_state(controller);
 }
 
 static void update_view_state(apps_fragment_t *controller) {
@@ -521,11 +551,22 @@ static void update_view_state(apps_fragment_t *controller) {
         parent_controller->detail_changing = false;
         return;
     }
+    if (controller->wake_retry_timer != NULL && !(state->code & SERVER_STATE_ONLINE)) {
+        // Errors count as still starting: the service can answer badly while Windows boots.
+        show_waking(controller);
+        parent_controller->detail_changing = false;
+        return;
+    }
+    if (controller->connecting && !(state->code & SERVER_STATE_ONLINE)) {
+        show_progress(controller, controller->str_connecting);
+        parent_controller->detail_changing = false;
+        return;
+    }
     switch (state->code) {
         case SERVER_STATE_NONE:
         case SERVER_STATE_QUERYING: {
             // waiting to load server info
-            show_progress(controller);
+            show_progress(controller, controller->str_connecting);
             break;
         }
         case SERVER_STATE_AVAILABLE: {
@@ -535,7 +576,7 @@ static void update_view_state(apps_fragment_t *controller) {
                     if (controller->apploader_apps) {
                         break;
                     }
-                    show_progress(controller);
+                    show_progress(controller, controller->str_loading);
                     break;
                 }
                 case APPLOADER_STATE_ERROR: {
@@ -579,24 +620,12 @@ static void update_view_state(apps_fragment_t *controller) {
             break;
         }
         case SERVER_STATE_OFFLINE: {
-            if (controller->wake_retry_timer != NULL) {
-                show_error(controller, locstr("Waking computer"),
-                           locstr("Waiting for the computer to finish starting up. This can take a minute."),
-                           NULL);
-                set_actions(controller, action_labels_waking, action_callbacks_waking);
-                // _all rather than index 0: lv_btnmatrix_set_map only zeroes the control bits when the
-                // button count changes, so a same-map re-render must not inherit a stale DISABLED.
-                lv_btnmatrix_clear_btn_ctrl_all(controller->actions, LV_BTNMATRIX_CTRL_DISABLED);
-                // Deliberately no focus grab here: on_host_updated() re-renders this view after every
-                // poll, and stealing focus every few seconds would fight the user for two minutes.
-                break;
-            }
             // server has error
             show_error(controller, locstr("Offline"),
                        locstr("Press \"Wake\" to send Wake-on-LAN packet to turn the computer on if it supports this feature, "
                               "press \"Retry\" to connect again.\n\n"
                               "Try restart your computer if these doesn't work."),
-                       NULL);
+                       controller->wake_note);
 
             set_actions(controller, action_labels_offline, action_callbacks_offline);
             lv_btnmatrix_clear_btn_ctrl(controller->actions, 0, LV_BTNMATRIX_CTRL_DISABLED);
@@ -611,7 +640,24 @@ static void update_view_state(apps_fragment_t *controller) {
     parent_controller->detail_changing = false;
 }
 
-static void show_progress(apps_fragment_t *fragment) {
+static void show_waking(apps_fragment_t *fragment) {
+    // Runs again after every poll: once the screen is up, leave it and the focus alone.
+    if (!lv_obj_has_flag(fragment->wake_row, LV_OBJ_FLAG_HIDDEN)
+        && !lv_obj_has_flag(fragment->apperror, LV_OBJ_FLAG_HIDDEN)) {
+        return;
+    }
+    show_error(fragment, locstr("Waking computer"),
+               locstr("Waiting for the computer to finish starting up. This can take a minute."), NULL);
+    lv_obj_clear_flag(fragment->wake_row, LV_OBJ_FLAG_HIDDEN);
+    set_actions(fragment, action_labels_waking, action_callbacks_waking);
+    lv_btnmatrix_clear_btn_ctrl_all(fragment->actions, LV_BTNMATRIX_CTRL_DISABLED);
+    lv_group_focus_obj(fragment->actions);
+    lv_obj_add_state(fragment->actions, LV_STATE_FOCUS_KEY);
+}
+
+static void show_progress(apps_fragment_t *fragment, const char *text) {
+    lv_label_set_text_static(fragment->apploadlabel, text);
+    lv_obj_clear_flag(fragment->apploadlabel, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(fragment->applist, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(fragment->hints, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(fragment->apperror, LV_OBJ_FLAG_HIDDEN);
@@ -624,6 +670,7 @@ static void show_progress(apps_fragment_t *fragment) {
 }
 
 static void show_ok(apps_fragment_t *fragment) {
+    lv_obj_add_flag(fragment->apploadlabel, LV_OBJ_FLAG_HIDDEN);
     lv_obj_clear_flag(fragment->applist, LV_OBJ_FLAG_HIDDEN);
     lv_obj_clear_flag(fragment->hints, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(fragment->apperror, LV_OBJ_FLAG_HIDDEN);
@@ -653,12 +700,15 @@ static void show_ok(apps_fragment_t *fragment) {
 
 static void show_error(apps_fragment_t *fragment, const char *title, const char *hint, const char *detail) {
     lv_obj_add_flag(fragment->appload, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(fragment->apploadlabel, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(fragment->wake_row, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(fragment->hints, LV_OBJ_FLAG_HIDDEN);
     lv_obj_clear_flag(fragment->apperror, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(fragment->applist, LV_OBJ_FLAG_HIDDEN);
     lv_obj_clear_flag(fragment->actions, LV_OBJ_FLAG_HIDDEN);
     lv_obj_clear_state(fragment->actions, LV_STATE_DISABLED);
 
+    lv_label_set_text(fragment->errordetail, detail ? detail : "");
     lv_obj_set_style_opa(fragment->errordetail, detail ? LV_OPA_100 : LV_OPA_0, 0);
     lv_label_set_text_static(fragment->errortitle, title);
     lv_label_set_text_static(fragment->errorhint, hint);
@@ -919,14 +969,19 @@ static void actions_click_cb(lv_event_t *event) {
 }
 
 static void action_cb_wol(apps_fragment_t *controller, lv_obj_t *buttons, uint16_t index) {
+    LV_UNUSED(buttons);
     LV_UNUSED(index);
-    lv_btnmatrix_set_btn_ctrl_all(buttons, LV_BTNMATRIX_CTRL_DISABLED);
+    // Show the waking screen at once, not when the packet has been sent.
+    wake_retry_start(controller);
     pcmanager_send_wol(pcmanager, &controller->uuid, send_wol_cb, NULL);
 }
 
 static void action_cb_host_reload(apps_fragment_t *controller, lv_obj_t *buttons, uint16_t index) {
+    LV_UNUSED(buttons);
     LV_UNUSED(index);
-    lv_btnmatrix_set_btn_ctrl_all(buttons, LV_BTNMATRIX_CTRL_DISABLED);
+    controller->wake_note = NULL;
+    controller->connecting = true;
+    update_view_state(controller);
     pcmanager_request_update(pcmanager, &controller->uuid, host_info_cb, NULL);
 }
 
@@ -947,8 +1002,11 @@ static void wake_retry_start(apps_fragment_t *controller) {
     if (controller->wake_retry_timer != NULL) {
         return;
     }
-    controller->wake_retry_deadline = SDL_GetTicks() + WAKE_RETRY_TIMEOUT_MS;
-    controller->wake_retry_timer = lv_timer_create(wake_retry_tick, WAKE_RETRY_INTERVAL_MS, controller);
+    controller->wake_poll_active = false;
+    controller->wake_note = NULL;
+    controller->wake_retry_started = controller->wake_poll_last = SDL_GetTicks();
+    controller->wake_retry_timer = lv_timer_create(wake_retry_tick, WAKE_RETRY_TICK_MS, controller);
+    lv_label_set_text(controller->wake_elapsed, "0:00");
     update_view_state(controller);
 }
 
@@ -958,7 +1016,6 @@ static void wake_retry_stop(apps_fragment_t *controller) {
     }
     lv_timer_del(controller->wake_retry_timer);
     controller->wake_retry_timer = NULL;
-    controller->wake_retry_deadline = 0;
 }
 
 static void wake_retry_tick(lv_timer_t *timer) {
@@ -972,14 +1029,39 @@ static void wake_retry_tick(lv_timer_t *timer) {
     if (state != NULL && (state->code & SERVER_STATE_ONLINE)) {
         // on_host_updated() takes it from here and loads the app list.
         wake_retry_stop(controller);
-        return;
-    }
-    if (SDL_TICKS_PASSED(SDL_GetTicks(), controller->wake_retry_deadline)) {
-        wake_retry_stop(controller);
         update_view_state(controller);
         return;
     }
-    pcmanager_request_update(pcmanager, &controller->uuid, NULL, NULL);
+    const uint32_t now = SDL_GetTicks();
+    const uint32_t elapsed = now - controller->wake_retry_started;
+    if (elapsed >= WAKE_RETRY_TIMEOUT_MS) {
+        wake_retry_stop(controller);
+        controller->wake_note = locstr("The computer did not answer within two minutes. Check that Wake-on-LAN is "
+                                       "enabled on it.");
+        update_view_state(controller);
+        return;
+    }
+    const unsigned secs = elapsed / 1000;
+    char text[16];
+    SDL_snprintf(text, sizeof(text), "%u:%02u", secs / 60, secs % 60);
+    if (strcmp(text, lv_label_get_text(controller->wake_elapsed)) != 0) {
+        lv_label_set_text(controller->wake_elapsed, text);
+    }
+    // One poll at a time: an unanswered one can outlast the interval.
+    if (!controller->wake_poll_active && now - controller->wake_poll_last >= WAKE_RETRY_INTERVAL_MS) {
+        controller->wake_poll_active = true;
+        pcmanager_request_update(pcmanager, &controller->uuid, wake_poll_cb, NULL);
+    }
+}
+
+static void wake_poll_cb(int result, const char *error, const uuidstr_t *uuid, void *userdata) {
+    LV_UNUSED(result);
+    LV_UNUSED(error);
+    LV_UNUSED(userdata);
+    apps_fragment_t *controller = current_instance;
+    if (controller == NULL || !uuidstr_t_equals_t(&controller->uuid, uuid)) { return; }
+    controller->wake_poll_active = false;
+    controller->wake_poll_last = SDL_GetTicks();
 }
 
 /* One row of the game options card: icon, label, and an accent colour for the main action. */

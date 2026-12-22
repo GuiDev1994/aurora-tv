@@ -52,15 +52,10 @@ static int aud_init(int audioConfiguration, const POPUS_MULTISTREAM_CONFIGURATIO
                          opusConfig->mapping[0], opusConfig->mapping[1], opusConfig->mapping[2],
                          opusConfig->mapping[3], opusConfig->mapping[4], opusConfig->mapping[5]);
     }
-    int pcm_layout = SURROUND_51_PASSTHROUGH;
-#if TARGET_WEBOS
-    /* Opt-in escape hatch (#80): NDL Opus 5.1 cuts out on some eARC bars while PCM does not.
-     * Passthrough stays the default because it is the verified 5.1 speaker mapping. */
-    if (opusConfig->channelCount == 6 && app_configuration != NULL) {
-        pcm_layout = app_configuration->surround_51_mode;
-    }
-#endif
-    if (pcm_layout == SURROUND_51_PASSTHROUGH && session->audio_cap.codecs & SS4S_AUDIO_OPUS &&
+    /* 5.1 always goes to NDL as Opus: passed through, or re-encoded by the NDL module when
+     * "Re-encode 5.1 audio" is on (SS4S_NDL_OPUS_REENCODE). Client PCM 5.1 was removed: LG's
+     * 6-channel PCM path is not discrete on LG bars. */
+    if (session->audio_cap.codecs & SS4S_AUDIO_OPUS &&
         SS4S_GetAudioPreferredCodecs(&info) & SS4S_AUDIO_OPUS) {
         codec = SS4S_AUDIO_OPUS;
         decoder = NULL;
@@ -72,23 +67,8 @@ static int aud_init(int audioConfiguration, const POPUS_MULTISTREAM_CONFIGURATIO
         codecDataLen = opus_head_serialize(opusConfig, buffer);
     } else {
         int rc;
-        /* Decoding with the host's own mapping yields WAVE order (FL FR C LFE SL SR) whatever
-         * mapping the host chose. Output channel i is mapping[i], so permuting the mapping
-         * reorders the PCM for free. */
-        unsigned char mapping[AUDIO_CONFIGURATION_MAX_CHANNEL_COUNT];
-        memcpy(mapping, opusConfig->mapping, sizeof(mapping));
-        if (pcm_layout == SURROUND_51_PCM) {
-            /* NDL slots FL RR FR RL C LFE, from WAVE FL(0) FR(1) C(2) LFE(3) RL(4) RR(5). */
-            mapping[0] = opusConfig->mapping[0];
-            mapping[1] = opusConfig->mapping[5];
-            mapping[2] = opusConfig->mapping[1];
-            mapping[3] = opusConfig->mapping[4];
-            mapping[4] = opusConfig->mapping[2];
-            mapping[5] = opusConfig->mapping[3];
-            commons_log_info("Session", "5.1 decoded in client, PCM slots FL RR FR RL C LFE");
-        }
         decoder = opus_multistream_decoder_create(opusConfig->sampleRate, opusConfig->channelCount, opusConfig->streams,
-                                                  opusConfig->coupledStreams, mapping, &rc);
+                                                  opusConfig->coupledStreams, opusConfig->mapping, &rc);
         if (rc != 0) {
             return rc;
         }
@@ -229,10 +209,11 @@ void session_audio_prepare_callbacks(void) {
      * waits on the NDL lock the 4K video feed also holds), flushes the WHOLE queue: a 150 ms cut.
      * Direct submit was turned off in v1.2.3, the first version #108 reports cuts on.
      *
-     * Only PCM mode decodes Opus here; keep that off the receive thread (#59, #66).
+     * "Re-encode 5.1 audio" decodes and encodes Opus in the feed; keep that off the receive
+     * thread (#59, #66: a transcode there starved the RTP reader at 4K120).
      */
-    bool client_decode = app_configuration != NULL && app_configuration->surround_51_mode == SURROUND_51_PCM;
-    ss4s_aud_callbacks.capabilities = client_decode ? 0 : CAPABILITY_DIRECT_SUBMIT;
-    commons_log_info("Session", "Audio feed on %s", client_decode ? "Limelight decoder thread" : "receive thread");
+    bool transcode = app_configuration != NULL && app_configuration->surround_51_reencode;
+    ss4s_aud_callbacks.capabilities = transcode ? 0 : CAPABILITY_DIRECT_SUBMIT;
+    commons_log_info("Session", "Audio feed on %s", transcode ? "Limelight decoder thread" : "receive thread");
 #endif
 }

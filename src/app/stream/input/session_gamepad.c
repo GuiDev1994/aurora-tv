@@ -728,6 +728,24 @@ void stream_input_send_gamepad_arrive(stream_input_t *input, app_gamepad_state_t
             break;
         }
     }
+    /* Gamepad settings -> "Controller type": the PC gets this type whatever the pad is (an
+     * XInput pad as a DualSense picks up PlayStation prompts in games, for one). */
+    switch (app_configuration->gamepad_type) {
+        case GAMEPAD_TYPE_XBOX:
+            type = LI_CTYPE_XBOX;
+            capabilities |= LI_CCAP_ANALOG_TRIGGERS;
+            break;
+        case GAMEPAD_TYPE_PLAYSTATION:
+            type = LI_CTYPE_PS;
+            capabilities |= LI_CCAP_ANALOG_TRIGGERS;
+            break;
+        case GAMEPAD_TYPE_NINTENDO:
+            type = LI_CTYPE_NINTENDO;
+            break;
+        default:
+            break;
+    }
+    commons_log_info("Input", "  announced as type %d", type);
     /* Reported from the hardware rather than the active mode: the pad exists either
      * way, we simply keep its events to ourselves while it is acting as a mouse. */
     if (controller_has_touchpad(gamepad)) {

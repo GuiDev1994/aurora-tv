@@ -27,6 +27,8 @@ typedef struct {
     lv_group_t *shortcuts_group;
     /* Quick settings page (the dock's Settings row): its own group, like the shortcuts page. */
     lv_obj_t *page_quick, *quick_list;
+    /* Picture calibration: the film over the video and the test pattern beside the menu. */
+    lv_obj_t *picture_film, *picture_pattern;
     lv_group_t *quick_group;
     bool quick_dirty;
     lv_fragment_t *settings_fragment;
@@ -47,10 +49,11 @@ typedef struct {
         lv_obj_t *cpu_ram;
         lv_obj_t *audio;
     } stats_items;
-    lv_obj_t *stats_compact_label;  /* Single-line stats when show_stats_compact */
+    lv_obj_t *stats_compact_label;  /* Single-line stats: compact bar or micro pill */
     lv_obj_t *stats_quality_indicator;  /* Colored dot: green/yellow/red by latency */
     lv_obj_t *stats_pin;
-    lv_obj_t *stats_compact_btn;  /* Switches between the compact bar and the full panel */
+    lv_obj_t *stats_compact_btn;  /* Cycles full panel -> compact bar -> micro pill */
+    lv_obj_t *stats_buttons;  /* Row holding the two buttons; the micro pill hides it while pinned */
     lv_obj_t *notice, *notice_label;
     lv_obj_t *soft_kbd;
     lv_style_t overlay_button_style;
@@ -70,7 +73,7 @@ extern const lv_fragment_class_t streaming_controller_class;
 
 lv_obj_t *streaming_scene_create(lv_fragment_t *self, lv_obj_t *parent);
 
-/** Builds the stats panel in the layout app_configuration->show_stats_compact selects. */
+/** Builds the stats panel in the layout app_configuration->stats_style selects. */
 void streaming_stats_create(streaming_controller_t *controller, lv_obj_t *parent);
 
 void streaming_styles_init(streaming_controller_t *controller);

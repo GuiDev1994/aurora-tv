@@ -283,7 +283,7 @@ target_include_directories(moonlight-lib SYSTEM PUBLIC ${OPUS_INCLUDE_DIRS})
 target_link_libraries(moonlight-lib PUBLIC ${OPUS_LIBRARIES})
 
 target_include_directories(moonlight-lib SYSTEM PUBLIC ${MBEDTLS_INCLUDE_DIRS})
-target_link_libraries(moonlight-lib PUBLIC ${MBEDCRYPTO_LIBRARY} ${MBEDX509_LIBRARY})
+target_link_libraries(moonlight-lib PUBLIC ${MBEDTLS_LIBRARY} ${MBEDX509_LIBRARY} ${MBEDCRYPTO_LIBRARY})
 
 if (TARGET_WEBOS)
     set(FEATURE_FORCE_FULLSCREEN ON)

@@ -90,8 +90,8 @@ Cross-cutting mechanics worth knowing before touching anything:
   `PltGetMicroseconds()`. Re-verify on every moonlight-common-c bump.
 - **Direct submit**: video sets `CAPABILITY_DIRECT_SUBMIT`, so `submitDecodeUnit` runs on
   the RTP receive thread. Anything that blocks in the feed path stops the socket from
-  being drained. Audio sets it too on webOS except in "5.1 audio mode" PCM, which decodes
-  Opus on the client (#66); `session_audio_prepare_callbacks()` picks it before
+  being drained. Audio sets it too on webOS except with "Re-encode 5.1 audio", which transcodes
+  Opus in the feed (#66); `session_audio_prepare_callbacks()` picks it before
   `LiStartConnection`. v1.2.3–v1.3.3 had it off for every mode: Limelight then queues audio in a
   30-packet LBQ and flushes all 150 ms when it overflows, and #108 reports cuts from exactly v1.2.3.
 - **Remote Settings / "..." buttons**: they are system key actions that launch an app over
@@ -101,6 +101,20 @@ Cross-cutting mechanics worth knowing before touching anything:
   `false` globally again. The stream also takes no `SDL_SetWindowKeyboardGrab` on webOS (it
   becomes a `zwp_keyboard_shortcuts_inhibitor`); Home/Back/Exit/super come through the
   access-policy hints in `app_init`.
+- **Gamepad hotplug** (`input/input_gamepad.c`): a pad turned on while Aurora runs gets its
+  DualSense extras (own hidraw fd, Bluetooth audio/haptic probe, lightbar) only
+  `GAMEPAD_EXTRAS_DELAY_MS` (2 s) after SDL opens it (`app_input_gamepad_tick`), then is
+  re-announced to the host if a stream already announced it. Writing to a Bluetooth DualSense
+  while SDL is still switching its report mode was the suspect for pads that stopped responding
+  until turned off and Aurora restarted (2026-12, not yet confirmed on the C5). Pads present at
+  start (`app_input_scan_gamepads`) attach at once. A pad that arrives half-formed (no mapping,
+  weak shape, open failed) is retried up to 5 times, 700 ms apart, instead of ignored for good.
+- **DualSense speaker over Bluetooth** (`platform/webos/dualsense_audio.c`, `writer_bt_main`): one
+  0x36 report (512 host frames → one 480-sample Opus frame) every 10.67 ms, while Vibepollo sends
+  240-frame blocks every 5 ms. The jitter buffer is the pad's own FIFO (the 10-report pre-fill);
+  our ring sits near empty. When it holds less than one report the tick sends nothing and owes it
+  (`spk_owed`, repaid as catch-up extras): zero-padding that report was the suspect for the small
+  cuts (2026-12, not yet confirmed on the C5). "waited for host" in the counters line counts it.
 - **Stream menu dock** (`streaming/streaming.view.c`): a panel on the right edge over the
   full-size video (the video no longer shrinks; `streaming_enter_overlay` is unused by it).
   Cards answer to quick buttons while it is open — Y keyboard, X mouse, LB shortcuts, RB pin
@@ -108,27 +122,61 @@ Cross-cutting mechanics worth knowing before touching anything:
   `button_points`. Settings open from it as the same card the launcher uses
   (`settings_open_args_t.overlay`, `controller->embedded`), on `lv_layer_top()`; the dock keeps
   `overlay_showing` true meanwhile so the host gets no input.
+- **Stats overlay styles** (`streaming.view.c`, `stats_style` / `stats_position` in `[video]`):
+  Detailed panel, Compact bar, or Micro pill (quality dot, FPS, latency, loss only when > 0).
+  `streaming_stats_fit` places all three: six spots (corners plus top/bottom centre; the bar
+  only uses top/bottom), shifted off the dock while unpinned. The micro pill hides its two
+  buttons while pinned, and `dock_navigate` skips them then. The old `show_stats_compact`
+  key is read once as Compact.
 - **Gamepad keys in the UI** (`lvgl/input/lv_drv_sdl_key.c`, `ui/common/button_hint.h`): A ENTER,
   B ESC, X `LV_KEY_DEL`, Y `LV_KEY_BACKSPACE`, LB `LV_KEY_HOME`, RB `LV_KEY_END` (`UI_KEY_*`).
   `button_hint_cap`/`button_hint_bar_*` draw the caps and follow "Swap ABXY". Y on a game
   opens its options menu. The caps draw themselves from the settings ("Controller layout",
-  `controller_glyphs`: Xbox letters or PlayStation symbols), so `button_hint_refresh_all()` is the
-  whole update. The PlayStation symbols use only filled rects and polygons: LVGL's SDL
+  `controller_layout`: Auto, Xbox, PlayStation or Nintendo, from aurora-tv PR #122), so
+  `button_hint_refresh_all()` is the whole update. The setting's only row is in Gamepad settings.
+  Auto follows the pad used last (`app_input_track_gamepad_use`). It is only icons: the type sent
+  to the host is `gamepad_type`. SDL names Nintendo buttons by label, not position
+  (`input/controller_layout.h`). The PlayStation symbols use only filled rects and polygons: LVGL's SDL
   `lv_draw_line` crashed the app on the TV.
+- **Gamepad settings** (`ui/common/gamepad_tester.c`, Settings → Input, first row): the live
+  tester drawing beside a list (layout, `gamepad_type` "Controller type sent to the PC", ABXY,
+  deadzone, battery, DualSense audio). Arrows/A/B drive the list; "Test all buttons" hands every
+  button to the test until B is held 1 s or the remote's Back. `gamepad_type` overrides the
+  `LI_CTYPE_*` in `stream_input_send_gamepad_arrive`.
+- **pbnjson**: `jdomparser_get_result()` returns its own reference: `j_release()` it as well as
+  releasing the parser. Aurora leaked the Bluetooth device list every few seconds without it.
+- **Upstream PRs already covered** (2026-12): moonlight-tv #652 (hide the TV pointer) and #649
+  (Bluetooth mouse and keyboard on webOS 6) are in. #657's Apollo Extended controller request sets
+  capability bits 0xEC00, which include `LI_CCAP_HAPTICS_PCM` and `LI_CCAP_PS_SPEAKER_PCM`: don't
+  port it, it would break DualSense haptics and speaker.
 - **On-screen keyboard** (`streaming/soft_keyboard.c`, `soft_keyboard_layouts.h`): ProsperoLight's
   full-size US / ABNT2 keyboard as one self-drawn widget, keys sent as Windows VKs by position
-  (ABNT2's own keys non-normalized). Closing always goes through `kbd_close` /
+  (ABNT2's own keys non-normalized). Keys can span rows (`height`: keypad Enter and +, ABNT2 Enter); navigation and
+  hit tests go by position, so `row_offsets` only orders the table. A key that goes down is drawn
+  pushed in, in blue, with a bubble of its label, and fades out after (`kbd_feedback_*`); the
+  remote's pointer picks the selected key as it moves (`kbd_timer_cb`). Closing always goes through `kbd_close` /
   `soft_keyboard_request_close()`: never `lv_async_call_cancel` an async call from inside itself
   (LVGL frees its info twice), and don't delete the keyboard from a bus callback.
 - **Picture calibration** (`platform/webos/picture_calibration.c`, stream menu → Settings):
-  ProsperoLight's offsets cannot go into a shader on the NDL plane, so they are added to the TV's
-  own picture settings for the stream (rooted TVs only, like Game mode) and restored before Game
-  mode is; suspended and re-read around the HDR picture-mode switch.
+  ProsperoLight's offsets cannot go into a shader on the NDL plane, so they go one of two ways
+  (Settings "Picture calibration method": Automatic / TV / Film). TV: added to the TV's own picture
+  settings for the stream and restored before Game mode is, through Homebrew Channel root exec or,
+  without root, the TV's control API on localhost (`lg_ssap.c`: SSAP over wss 3001 / ws 3000, LG
+  remote app's public manifest, client key in `lg_ssap_key` in the config dir; picture keys are
+  written through an alert whose onclose runs `setSystemSettings`, as bscpylgtv does). The TV asks
+  the user once, and only when an offset first leaves zero. Film (`ui/streaming/picture_film.c`):
+  translucent layers over the video, which can only darken, lift blacks, tint and lower
+  contrast/saturation. Automatic uses the film until the TV path is active. Suspended and re-read
+  around the HDR picture-mode switch. A row of it shows ProsperoLight's test pattern beside the menu.
 - **Shortcuts** (`util/shortcuts.c`, `streaming/shortcut_editor.c`): built-in Windows shortcuts
   plus up to 16 custom ones, each its own key in an `[shortcuts]` section of `aurora.ini`
   (`shortcutN = Name|CTRL+SHIFT+ESC`; one key per shortcut because inih caps line length). They
   are managed only from the stream menu, so there is no settings pane for them.
   `keyboard_input_send_shortcut` presses in order and releases in reverse.
+- **Wake-on-LAN** (`launcher/apps.controller.c`, `wake_retry_*`): "Wake" shows the "Waking computer"
+  screen at once (spinner, elapsed time, Cancel) and polls the host, one request at a time, until
+  it answers or two minutes pass. `worker_wol` only sends the packets and must not wait. There is
+  no setting for it any more (`wol_keep_retrying` is an ignored key).
 - **Game grid** (`launcher/apps.controller.c`): `lv_gridview` cannot change its column count
   in place (`clear_rows()` skips the last row and the focused item), and `appitem_view()`
   sizes tiles only once. So when the "Game grid" setting (`launcher_grid_rows`) changes,
@@ -234,25 +282,27 @@ Moonlight on their eARC setup — Aurora's client PCM + RemapPcm51 path was wron
 | `surroundParams=642014523` in `session_worker.c` | Host advertises the mapping `IsOpusPassthroughSupported()` already expects | Required. Nulling it (v1.2.0–1.2.3) forced `opus_fix` re-encode and wrong speakers. |
 | NDL Opus passthrough | Opus preferred when SS4S advertises it and host mapping matches | Correct 5.1 on user's setup. Do **not** force client PCM or RemapPcm51. |
 
-Experimental → "5.1 audio mode" (`surround_51_mode`, default passthrough) holds the
-escape hatches for eARC bars where NDL Opus passthrough cuts out (#80):
+Experimental → "Re-encode 5.1 audio" (`surround_51_reencode`, off, `SS4S_NDL_OPUS_REENCODE`)
+is the one 5.1 option left: ss4s `opus_fix` decodes the host's Opus with the host's mapping
+(host order FL FR C LFE RL RR) and re-encodes it CBR into NDL's own 4-stream layout
+`{0,1,4,5,2,3}`, the same layout passthrough feeds, so speakers should match passthrough. The
+feed then runs on Limelight's decoder thread, not the receive thread (#59, #66). An older
+re-encode was reported with wrong speakers (also upstream 1.28, mariotaku/moonlight-tv#506),
+from an era when `surroundParams` was nulled; not re-measured yet.
 
-- **Re-encode** (forcing `opus_fix` with a matching host mapping) was tried and removed: no
-  cuts, but speakers as wrong as PCM — same as upstream 1.28 in mariotaku/moonlight-tv#506.
-- **PCM** stops the dropouts but is not discrete on an LG 5.1 bar: with the measured slots
-  FL RR FR RL C LFE, RL is silent and RR also plays from the front. FL FR SL SR C LFE swaps
-  fronts/rears; WAVE order silences the Sub. Kept only for other bars.
+Client PCM 5.1 ("5.1 audio mode" → PCM) was removed in 2026-12: it stopped the cuts but LG's
+6-channel PCM path is not discrete on LG bars (FL RR FR RL C LFE left RL silent and RR in the
+front; FL FR SL SR C LFE swapped fronts/rears; WAVE order silenced the Sub). `surround_51_mode`
+and `surround_pcm` are ignored INI keys.
 
-Do not make PCM the default.
-
-**Cut root cause (#80):** C5/G5 logs showed ~45% of Opus packets stamped on the same ms as
-the previous one (Limelight delivers them in pairs). `audio_sequential_pts` (default on,
-`SS4S_NDL_AUDIO_SEQUENTIAL_PTS`) steps each stamp one frame past the last and sheds packets
-more than 4 frames ahead, so the stamp cannot ratchet. Watch `shed` in "Audio feed 1s".
-`audio_lead_ms` (default 20) is the jitter buffer: stamps go back to the clock only when the
-next slot is already in the past (`late` in "Audio feed 1s" = plane ran dry). Before that,
-any arrival gap over one frame re-anchored to now + lead, which left a hole and shed the burst
-that followed, so the lead absorbed no jitter.
+**Cuts (#80) — what did NOT fix them on the C5 (2026-12, all removed):** a fixed stamp lead
+(`audio_lead_ms`, up to 60 ms), sequential per-frame stamps with shedding
+(`audio_sequential_pts`), pts 0 on `NDL_DirectAudioPlay` (Nightjar), dropping
+`continuousAudio=1` from the launch, and 10 ms Opus packets (`CAPABILITY_SLOW_OPUS_DECODER`).
+Their INI keys sit in the legacy-ignored branch. The NDL plane is back to the plain rule: stamp
+on the player clock, never below the last stamp (punktfunk, lead 0); "Audio feed 1s" still logs
+packets, repeated stamps, max gap and PLC. Client PCM was the only thing that stopped the
+cuts, with the wrong speakers. Don't retry any of the above.
 
 **7.1 is not possible on webOS** (checked 2026-11 against punktfunk/client-webos, measured on a
 G5 → Denon AVR): NDL's Opus plane decodes stereo or this one 5.1 layout only, NDL PCM 6ch plays
@@ -282,6 +332,17 @@ ruled out, so nobody repeats it:
 | Host-clock cadence pacing (punktfunk-style: host PTS → NDL clock, p98 jitter cushion, +0–2 frames), with primed Opus audio plane | no change: PTS led arrival by up to 40 ms yet render queue stayed 0–2; C5 NDL HEVC presents on arrival. Removed |
 | Frame drop threshold 2/3 armed before load (#101, `videoRenderQueueThreshold` reaches the esplayer payload) | **4K120 delay unchanged** (2026-10-26, Auto/2/3). Render queue stays 0–1, so the threshold never fires. Reverted in v1.3.3 (ss4s `623e1c1`) |
 
+| "Free-run video" (pts 0 on `NDL_DirectVideoPlay`, Nightjar-style) | same pan microstutter (2026-12); option removed, `video_pts_zero` is an ignored key |
+| NTSC refresh 119.88 (`use_ntsc_refresh`) | no change (2026-12); option removed, ignored key, presets send integer fps |
+
+**Verdict (2026-12):** the remaining pan microstutter ("90% smooth", one frame off now and then,
+at 60 and 120 fps, Wi-Fi and USB Ethernet alike, rx/decode a steady 120, RQ always 1) shows
+the same in **Nightjar on the same C5**, while the same host (Vibepollo + RTSS) is perfectly
+smooth on a PS5 (ProsperoLight, VRR) and on Android. It is the webOS app video path: frames
+present on arrival with no panel vsync exposed, so the PC/panel clock phase drifts and a frame
+lands on the wrong vsync. Not fixable in the client; don't reopen it without a new NDL/vsync
+API. NTSC 119.88 on both ends changed nothing either.
+
 The 4K120 delay is the picture only: audio and input stay real time, and a phone decoding the
 same host at 4K120 HDR 290 Mbps is fine. Frame diag shows arrival vs host PTS constant and feed
 at 120 fps. Delay grows with pixels × bitrate (3712×2088 slower than 4K, 80 Mbps stable, 150+
@@ -289,6 +350,15 @@ grows), which points at the C5 HEVC decoder falling behind with input piling up 
 esplayer `Dropped Frames: x of N` count follows input, not decoder output, so it reads 120 fps
 even then. ss4s `ndl-webos5` advertises `maxBitrate` 95 Mbps on high-end SoCs, and
 `session_config_init` deliberately skips that cap on webOS.
+
+The resolution list has 3692×2076 ("3.7K") since 2026-12: on the C5 it showed no growing delay
+at 120 fps and a steady ~9 ms decode, where 4K delays and 3712×2088 still grew.
+
+Experimental → "Frame timing log" (`frame_diag`, `stream/video/session_pacing_diag.c`) is the
+measurement to start from: one line a second with the spacing of the host's frame timestamps,
+of arrival, of the Feed calls and the decoder latency range, plus "bunch" (an early frame next
+to a late one, which shows as a repeat and a skip with no FPS change) and a verdict naming the
+first stage that is uneven. The old flag file / `AURORA_FRAME_DIAG` still also log each late feed.
 
 Facts that matter and are easy to get wrong:
 

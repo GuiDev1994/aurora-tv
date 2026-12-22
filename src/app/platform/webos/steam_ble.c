@@ -113,6 +113,7 @@ static void list_add(addr_list_t *list, const char *addr, size_t len) {
     memcpy(list->addr[list->count++], normalized, ADDR_LEN);
 }
 
+/* The caller owns the result as well as the parser: j_release() it, then jdomparser_release(). */
 static jvalue_ref parse_json(const char *json, jdomparser_ref *parser) {
     JSchemaInfo schema;
     jschema_info_init(&schema, jschema_all(), NULL, NULL);
@@ -165,6 +166,7 @@ static void scan_bt_status(addr_list_t *out) {
             list_add(out, addr.m_str, (size_t) addr.m_len);
         }
     }
+    j_release(&root);
     jdomparser_release(&parser);
 }
 
@@ -240,6 +242,7 @@ static bool reply_ok(const char *json, char *error, size_t error_len) {
         raw_buffer buf = jstring_get_fast(text);
         snprintf(error, error_len, "%.*s", (int) buf.m_len, buf.m_str);
     }
+    j_release(&root);
     jdomparser_release(&parser);
     return ok;
 }
@@ -331,6 +334,7 @@ static bool on_connect_message(steam_pad_t *pad, const char *json) {
         pad->mtu_done = true;
         commons_log_info("SteamBLE", "Steam Controller %s: MTU exchanged", pad->addr);
     }
+    j_release(&root);
     jdomparser_release(&parser);
     return ok;
 }

@@ -76,6 +76,9 @@ static bool tag_priority(const char *tag) {
            || strcmp(tag, "APP") == 0
            || strcmp(tag, "Video") == 0
            || strcmp(tag, "Input") == 0
+           /* DualSense audio counters and the Frame timing log are info lines worth seeing. */
+           || strcmp(tag, "DualSense") == 0
+           || strcmp(tag, "Pacing") == 0
            || strcmp(tag, "Log") == 0;
 }
 

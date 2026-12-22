@@ -4,6 +4,7 @@ target_sources(moonlight-lib PRIVATE
         pbnjson_compat.c
         game_mode.c
         picture_calibration.c
+        lg_ssap.c
         stream_priority.c
         bt_sniff.c
         steam_ble.c

@@ -3,11 +3,18 @@
 #include <stdbool.h>
 #include <SDL_joystick.h>
 #include <SDL_gamecontroller.h>
+#include <SDL_events.h>
 
 typedef struct app_input_t app_input_t;
 typedef struct app_gamepad_state_t app_gamepad_state_t;
 
 bool app_input_init_gamepad(app_input_t *input, int device_index);
+
+/** JOYDEVICEADDED: opens the pad, or schedules a few retries if it showed up half-formed. */
+void app_input_gamepad_device_added(app_input_t *input, int device_index);
+
+/** Main loop: deferred DualSense feedback for hotplugged pads and the open retries. */
+void app_input_gamepad_tick(app_input_t *input);
 
 void app_input_close_gamepad(app_input_t *input, SDL_JoystickID sdl_id);
 
@@ -23,6 +30,9 @@ int app_input_get_gamepads_count(app_input_t *input);
 short app_input_get_max_gamepads(app_input_t *input);
 
 short app_input_gamepads_mask(app_input_t *input);
+
+/** Remembers which controller is in use, from its button presses and stick pushes. */
+void app_input_track_gamepad_use(app_input_t *input, const SDL_Event *event);
 
 void app_input_gamepad_rumble(app_input_t *input, unsigned short controllerNumber, unsigned short lowFreqMotor,
                               unsigned short highFreqMotor);

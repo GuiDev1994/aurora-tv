@@ -37,15 +37,6 @@ enum {
 #define TOUCHPAD_SPEED_MAX 200
 #define TOUCHPAD_SPEED_DEFAULT 100
 
-/** NDL Opus passthrough (default; correct 5.1 on C5 + eARC bar). */
-#define SURROUND_51_PASSTHROUGH 0
-/**
- * Client PCM in the NDL 6-channel slot order measured on C5/G5 + eARC bar:
- * FL RR FR RL C LFE. Stops the dropouts, but on an LG 5.1 bar RL was silent and RR leaked to
- * the front: LG's 6-channel PCM path is not discrete there. Kept for other bars (Sonos, #80).
- */
-#define SURROUND_51_PCM 1
-
 /** Home screen game grid rows; the column count comes from apps_grid_columns(). */
 #define LAUNCHER_GRID_ROWS_MIN 1
 #define LAUNCHER_GRID_ROWS_MAX 3
@@ -57,9 +48,26 @@ enum {
 #define KEYBOARD_LAYOUT_COUNT 2
 
 /* Controller layout for the button icons in the UI (button_hint.c). */
-#define CONTROLLER_GLYPHS_XBOX 0
-#define CONTROLLER_GLYPHS_PLAYSTATION 1
-#define CONTROLLER_GLYPHS_COUNT 2
+#define CONTROLLER_LAYOUT_AUTO 0
+#define CONTROLLER_LAYOUT_XBOX 1
+#define CONTROLLER_LAYOUT_PLAYSTATION 2
+#define CONTROLLER_LAYOUT_NINTENDO 3
+#define CONTROLLER_LAYOUT_COUNT 4
+
+/* What each gamepad is announced to the PC as (Gamepad settings -> "Controller type"). */
+#define GAMEPAD_TYPE_AUTO 0
+#define GAMEPAD_TYPE_XBOX 1
+#define GAMEPAD_TYPE_PLAYSTATION 2
+#define GAMEPAD_TYPE_NINTENDO 3
+#define GAMEPAD_TYPE_COUNT 4
+
+/* How picture calibration reaches the stream: the TV's own picture settings (root, or the TV's
+ * control API after its one-time prompt), a film drawn over the video, or the TV when it can and
+ * the film otherwise. */
+#define PICTURE_METHOD_AUTO 0
+#define PICTURE_METHOD_TV 1
+#define PICTURE_METHOD_FILM 2
+#define PICTURE_METHOD_COUNT 3
 
 /* Picture calibration offsets (ProsperoLight's ranges). webOS rooted only: applied to the
  * TV's own picture settings for the stream and restored afterwards. 0 = the TV's picture. */
@@ -67,6 +75,19 @@ enum {
 #define PICTURE_CONTRAST_LIMIT 50
 #define PICTURE_SATURATION_LIMIT 100
 #define PICTURE_TEMPERATURE_LIMIT 50
+
+#define STATS_STYLE_DETAILED 0
+#define STATS_STYLE_COMPACT 1
+#define STATS_STYLE_MICRO 2
+#define STATS_STYLE_COUNT 3
+
+#define STATS_POS_TOP_LEFT 0
+#define STATS_POS_TOP_CENTER 1
+#define STATS_POS_TOP_RIGHT 2
+#define STATS_POS_BOTTOM_LEFT 3
+#define STATS_POS_BOTTOM_CENTER 4
+#define STATS_POS_BOTTOM_RIGHT 5
+#define STATS_POS_COUNT 6
 
 typedef struct app_settings_t {
     STREAM_CONFIGURATION stream;
@@ -76,9 +97,6 @@ typedef struct app_settings_t {
     char *audio_device;
     char *language;
     bool sops;
-    // After a Wake-on-LAN packet, keep polling the host until it answers instead of leaving the
-    // user to press Retry. See WAKE_RETRY_TIMEOUT_MS in apps.controller.c for how long.
-    bool wol_keep_retrying;
     bool localaudio;
     bool fullscreen;
     window_state_t window_state;
@@ -129,23 +147,21 @@ typedef struct app_settings_t {
      */
     int render_queue_frames;
     /**
-     * webOS NDL Opus passthrough (5.1): fixed lead on audio stamps, in ms. Buffers that much
-     * audio in the TV's plane so late/bunched packets do not cut out; sound trails picture
-     * by the same amount. 0 = stamp on arrival (old behaviour).
+     * webOS 5.1 (Experimental "Re-encode 5.1 audio"): decode the host's Opus on the client and
+     * re-encode it (CBR, NDL's 4-stream layout) before NDL, instead of passing it through.
+     * Aimed at the C5 passthrough cuts (#80). Off by default: passthrough is the verified path.
      */
-    int audio_lead_ms;
-    /**
-     * webOS 5.1 audio path: NDL Opus passthrough or client PCM (escape hatch for eARC bars
-     * where passthrough cut out before sequential stamps, #80). SURROUND_51_*.
-     */
-    int surround_51_mode;
-    /**
-     * webOS NDL Opus plane: step each audio stamp one frame past the previous one instead of
-     * reusing the arrival millisecond (repeated stamps cut 5.1 passthrough, #80). Default on.
-     */
-    bool audio_sequential_pts;
+    bool surround_51_reencode;
+    /** Experimental "Frame timing log": one line a second on where frame spacing goes uneven. */
+    bool frame_diag;
     bool show_stats_on_start;
-    bool show_stats_compact;
+    /** STATS_STYLE_*: full panel, one-line bar, or the micro pill (FPS and latency only). */
+    int stats_style;
+    /** GAMEPAD_TYPE_*: Auto follows the pad SDL sees; the rest force the type sent to the PC. */
+    int gamepad_type;
+    /** STATS_POS_*: corner or edge of the screen for the panel, the micro pill and the bar
+     * (the bar spans the width, so only top or bottom counts for it). */
+    int stats_position;
     /** On-screen log overlay preference (Yellow cycles Off/Live/Frozen). */
     bool show_logs;
     int stick_deadzone;
@@ -154,11 +170,6 @@ typedef struct app_settings_t {
      * 0 = omit (host default frame pacing).
      */
     int client_refresh_rate_x100;
-    /**
-     * When true on webOS, map preset 30/60/120/240 fps to NTSC fractional rates
-     * (e.g. 120 â†’ 11988). When false, presets use integer fps (client_refresh_rate_x100 = 0).
-     */
-    bool use_ntsc_refresh;
     bool auto_adjust_bitrate;
     int abr_mode;
     /**
@@ -170,13 +181,15 @@ typedef struct app_settings_t {
     int launcher_grid_rows;
     /** Stream on-screen keyboard layout (KEYBOARD_LAYOUT_*); keys are sent by position, so it should match the PC. */
     int keyboard_layout;
-    /** Button icons shown in the UI (CONTROLLER_GLYPHS_*): Xbox letters or PlayStation symbols. */
-    int controller_glyphs;
+    /** Button icons shown in the UI (CONTROLLER_LAYOUT_*); automatic follows the controller in use. */
+    int controller_layout;
     /** Picture calibration offsets (PICTURE_*_LIMIT); temperature > 0 is warmer. */
     int picture_brightness;
     int picture_contrast;
     int picture_saturation;
     int picture_temperature;
+    /** PICTURE_METHOD_*. */
+    int picture_method;
     /** Stream menu shortcuts of the user's own, kept in the [shortcuts] section. */
     shortcut_t custom_shortcuts[SHORTCUTS_CUSTOM_MAX];
     int custom_shortcuts_count;
@@ -226,13 +239,13 @@ bool settings_save(app_settings_t *config);
 /** Same as settings_reconcile_refresh_rate: client_refresh_rate_x100 follows stream.fps, never the reverse. */
 void settings_sync_refresh_rate(app_settings_t *config);
 
-/** webOS: apply NTSC x100 only when use_ntsc_refresh for 30/60/120/240; else clear for presets. */
+/** webOS: presets use integer fps (clears an NTSC x100); a distinct Custom FPS rate is kept. */
 void settings_reconcile_refresh_rate(app_settings_t *config);
 
 /** NTSC refresh rate (Hz Ã— 100) for a nominal FPS preset, or 0 if not mapped (e.g. 144). */
 int settings_ntsc_refresh_rate_x100_for_fps(int nominal_fps);
 
-/** On webOS, set or clear client_refresh_rate_x100 for a preset FPS based on use_ntsc_refresh. */
+/** On webOS, clear client_refresh_rate_x100 when a preset FPS is picked. */
 void settings_apply_ntsc_preset_refresh(app_settings_t *config, int nominal_fps);
 
 void settings_clear(app_settings_t *config);

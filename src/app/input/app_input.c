@@ -23,6 +23,12 @@ void app_input_init(app_input_t *input, app_t *app) {
         input->gamepads[i].gs_id = -1;
     }
     input->activeGamepadMask = 0;
+    input->last_used_gamepad = -1;
+    input->last_used_family = CONTROLLER_FAMILY_XBOX;
+    input->scanning = false;
+    for (int i = 0; i < APP_GAMEPAD_RETRY_SLOTS; i++) {
+        input->retries[i].instance_id = -1;
+    }
     input->mouse_grab = false;
     input->focused = true;
     input->blank_cursor_surface = SDL_CreateRGBSurface(0, 16, 16, 32, 0x00FF0000, 0x0000FF00, 0x000000FF, 0xFF000000);

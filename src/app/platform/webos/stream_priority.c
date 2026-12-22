@@ -49,6 +49,7 @@ static bool json_return_value_true(const char *json) {
     if (jis_boolean(rv)) {
         jboolean_get(rv, &ok);
     }
+    j_release(&root);
     jdomparser_release(&parser);
     return ok;
 }
@@ -91,6 +92,7 @@ static char *exec_root_shell(const char *script) {
     if (parser && jdomparser_feed(parser, reply, (int) strlen(reply)) && jdomparser_end(parser)) {
         jvalue_ref root = jdomparser_get_result(parser);
         stdout_s = jstring_dup(jobject_get(root, J_CSTR_TO_BUF("stdoutString")));
+        j_release(&root);
     }
     if (parser) {
         jdomparser_release(&parser);

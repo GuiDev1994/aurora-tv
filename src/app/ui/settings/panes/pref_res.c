@@ -40,6 +40,7 @@ static const resolution_pair_t built_in_resolutions[] = {
     {1920, 1080, false, NULL},
     {2560, 1440, false, NULL},
     {3584, 2016, false, "3.6K"},
+    {3692, 2076, false, "3.7K"},
     {3840, 2160, false, NULL},
 };
 
@@ -73,7 +74,7 @@ lv_obj_t *pref_dropdown_res(lv_obj_t *parent, int native_w, int native_h, int ma
     bool using_custom = true;
 
     // built-in resolutions + 1 native resolution + 1 custom resolution
-    pref_dropdown_int_pair_entry_t *entries = lv_mem_alloc(8 * sizeof(pref_dropdown_int_pair_entry_t));
+    pref_dropdown_int_pair_entry_t *entries = lv_mem_alloc(9 * sizeof(pref_dropdown_int_pair_entry_t));
     int num_entries = 0;
 
     char label_buf[32];

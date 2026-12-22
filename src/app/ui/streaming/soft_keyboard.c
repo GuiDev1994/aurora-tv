@@ -20,6 +20,7 @@
 #include "stream/input/vk.h"
 #include "stream/session.h"
 #include "ui/common/button_hint.h"
+#include "util/font.h"
 #include "util/i18n.h"
 
 #include <Limelight.h>
@@ -35,6 +36,10 @@
 #define KBD_TEXT        0xF3F4F6
 #define KBD_TEXT_DIM    0x9CA3AF
 #define KBD_TEXT_SELECT 0x111318
+#define KBD_KEY_PRESS   0x2563EB /* key going down: blue, white text */
+#define KBD_KEY_RING    0x93C5FD
+#define KBD_FLASH_MS    260      /* the blue fades out this long after the key comes up */
+#define KBD_NONE        UINT32_MAX
 
 #define LATCH_SHIFT 0x01u
 #define LATCH_CTRL  0x02u
@@ -76,6 +81,15 @@ typedef struct {
     kbd_hold_t button_hold;  /* X, LB or Start */
     bool close_pending;      /* kbd_close_async is queued */
 
+    /* Feedback: the key that is down (board or gamepad button) is drawn pressed with a bubble
+     * of its label above it, then fades out after it comes up. */
+    uint32_t pressed_key;     /* KBD_NONE when nothing is down */
+    uint32_t flash_key;
+    uint32_t flash_start;     /* lv_tick when the key came up */
+    lv_timer_t *timer;        /* fade animation and pointer hover */
+    bool pointer_hover;       /* the remote's pointer picks the selected key */
+    lv_point_t last_pointer;
+
     /* Translated once, not per frame. */
     const char *text_close;
     const char *text_space;
@@ -91,42 +105,63 @@ static const soft_kbd_layout_t *kbd_layout(const soft_kbd_t *kbd) {
 
 /* ---- Layout logic (ProsperoLight's moonlight_keyboard_move / _label / _latch) ---------- */
 
-static uint32_t kbd_row_of(const soft_kbd_layout_t *layout, uint32_t selected) {
-    for (uint32_t row = 0; row < SOFT_KBD_ROWS; ++row) {
-        if (selected < layout->row_offsets[row + 1]) {
-            return row;
-        }
-    }
-    return SOFT_KBD_ROWS - 1;
+static uint32_t kbd_key_rows(const soft_kbd_key_t *key) {
+    return key->height ? key->height : 1u;
 }
 
-/* Left/right step through the row and wrap. Up/down go to the key of the next row under the
- * middle of the current one, or the nearest one across a gap, and wrap too. */
+/* A tall key (keypad Enter, ABNT2 Enter) sits in every row it spans. */
+static bool kbd_key_in_row(const soft_kbd_key_t *key, uint32_t row) {
+    return row >= key->row && row < key->row + kbd_key_rows(key);
+}
+
+/* Left/right step to the next key of the row by position and wrap. Up/down go to the key of
+ * the next row under the middle of the current one, or the nearest one across a gap, and wrap
+ * too. Tall keys answer in every row they span. */
 static uint32_t kbd_move(const soft_kbd_layout_t *layout, uint32_t selected, int horizontal, int vertical) {
     if (selected >= layout->key_count) {
         selected = SOFT_KBD_HOME_KEY;
     }
-    uint32_t row = kbd_row_of(layout, selected);
-    uint32_t start = layout->row_offsets[row];
-    uint32_t count = layout->row_offsets[row + 1] - start;
+    const soft_kbd_key_t *from = &layout->keys[selected];
 
     if (horizontal) {
-        int n = (int) count;
-        int column = (((int) (selected - start) + horizontal % n) % n + n) % n;
-        return start + (uint32_t) column;
+        uint32_t row = from->row;
+        uint32_t next = KBD_NONE, wrap = KBD_NONE;
+        for (uint32_t index = 0; index < layout->key_count; ++index) {
+            const soft_kbd_key_t *key = &layout->keys[index];
+            if (index == selected || !kbd_key_in_row(key, row)) {
+                continue;
+            }
+            if (horizontal > 0) {
+                if (key->x > from->x && (next == KBD_NONE || key->x < layout->keys[next].x)) {
+                    next = index;
+                }
+                if (wrap == KBD_NONE || key->x < layout->keys[wrap].x) {
+                    wrap = index;
+                }
+            } else {
+                if (key->x < from->x && (next == KBD_NONE || key->x > layout->keys[next].x)) {
+                    next = index;
+                }
+                if (wrap == KBD_NONE || key->x > layout->keys[wrap].x) {
+                    wrap = index;
+                }
+            }
+        }
+        return next != KBD_NONE ? next : wrap != KBD_NONE ? wrap : selected;
     }
     if (!vertical) {
         return selected;
     }
-    const soft_kbd_key_t *from = &layout->keys[selected];
     int center = from->x * 2 + from->width; /* in eighths */
-    row = (row + (vertical > 0 ? 1u : SOFT_KBD_ROWS - 1u)) % SOFT_KBD_ROWS;
-    start = layout->row_offsets[row];
-    count = layout->row_offsets[row + 1] - start;
-    uint32_t best = start;
+    uint32_t row = vertical > 0 ? (from->row + kbd_key_rows(from)) % SOFT_KBD_ROWS
+                                : (from->row + SOFT_KBD_ROWS - 1u) % SOFT_KBD_ROWS;
+    uint32_t best = selected;
     int best_distance = 1 << 30;
-    for (uint32_t index = start; index < start + count; ++index) {
+    for (uint32_t index = 0; index < layout->key_count; ++index) {
         const soft_kbd_key_t *key = &layout->keys[index];
+        if (index == selected || !kbd_key_in_row(key, row)) {
+            continue;
+        }
         int left = key->x * 2, right = (key->x + key->width) * 2;
         int distance = center < left ? left - center : center >= right ? center - right + 1 : 0;
         if (distance < best_distance) {
@@ -276,12 +311,89 @@ static void kbd_close(soft_kbd_t *kbd) {
     }
 }
 
+/* ---- Press feedback ------------------------------------------------------------------- */
+
+static void kbd_feedback_down(soft_kbd_t *kbd, uint32_t index) {
+    kbd->pressed_key = index;
+    kbd->flash_key = KBD_NONE;
+    if (kbd->board != NULL) {
+        lv_obj_invalidate(kbd->board);
+    }
+}
+
+/* The key came up: it keeps the blue a moment and fades out (the timer redraws it). */
+static void kbd_feedback_up(soft_kbd_t *kbd) {
+    if (kbd->pressed_key == KBD_NONE) {
+        return;
+    }
+    kbd->flash_key = kbd->pressed_key;
+    kbd->flash_start = lv_tick_get();
+    kbd->pressed_key = KBD_NONE;
+    if (kbd->board != NULL) {
+        lv_obj_invalidate(kbd->board);
+    }
+}
+
+static uint32_t kbd_find_vk(const soft_kbd_layout_t *layout, uint16_t vk) {
+    for (uint32_t i = 0; i < layout->key_count; i++) {
+        if (layout->keys[i].virtual_key == vk) {
+            return i;
+        }
+    }
+    return KBD_NONE;
+}
+
+static bool kbd_hit_test(soft_kbd_t *kbd, const lv_point_t *point, uint32_t *index);
+
+/* Runs the fade, and lets the remote's pointer pick the selected key as it moves over the
+ * board, so a remote user sees the key before pressing it, as a gamepad user does. */
+static void kbd_timer_cb(lv_timer_t *timer) {
+    soft_kbd_t *kbd = timer->user_data;
+    if (kbd == NULL || kbd->board == NULL) {
+        return;
+    }
+    bool redraw = false;
+    if (kbd->flash_key != KBD_NONE) {
+        if (lv_tick_elaps(kbd->flash_start) >= KBD_FLASH_MS) {
+            kbd->flash_key = KBD_NONE;
+        }
+        redraw = true;
+    }
+    for (lv_indev_t *indev = lv_indev_get_next(NULL); indev != NULL; indev = lv_indev_get_next(indev)) {
+        if (lv_indev_get_type(indev) != LV_INDEV_TYPE_POINTER) {
+            continue;
+        }
+        lv_point_t point;
+        lv_indev_get_point(indev, &point);
+        if (point.x == kbd->last_pointer.x && point.y == kbd->last_pointer.y) {
+            continue;
+        }
+        bool primed = kbd->last_pointer.x != LV_COORD_MIN;
+        kbd->last_pointer = point;
+        if (!primed) {
+            continue; /* where the pointer was before the keyboard opened is no choice */
+        }
+        uint32_t index;
+        if (kbd_hit_test(kbd, &point, &index)) {
+            if (index != kbd->selected || !kbd->pointer_hover) {
+                kbd->selected = index;
+                kbd->pointer_hover = true;
+                redraw = true;
+            }
+        }
+    }
+    if (redraw) {
+        lv_obj_invalidate(kbd->board);
+    }
+}
+
 /* The selected key went down (A, OK or a pointer). Returns after any close: kbd may be gone. */
 static void kbd_activate(soft_kbd_t *kbd) {
     const soft_kbd_layout_t *layout = kbd_layout(kbd);
     if (kbd->selected >= layout->key_count) {
         kbd->selected = SOFT_KBD_HOME_KEY;
     }
+    kbd_feedback_down(kbd, kbd->selected);
     const soft_kbd_key_t *key = &layout->keys[kbd->selected];
     uint8_t latch = kbd_latch_of(key->action);
     if (latch) {
@@ -316,6 +428,8 @@ static void kbd_set_layout(soft_kbd_t *kbd, int layout) {
     kbd_hold_release(kbd, &kbd->board_hold);
     kbd_hold_release(kbd, &kbd->button_hold);
     kbd->layout = (layout % KEYBOARD_LAYOUT_COUNT + KEYBOARD_LAYOUT_COUNT) % KEYBOARD_LAYOUT_COUNT;
+    kbd->pressed_key = KBD_NONE;
+    kbd->flash_key = KBD_NONE;
     if (kbd->selected >= kbd_layout(kbd)->key_count) {
         kbd->selected = SOFT_KBD_HOME_KEY;
     }
@@ -334,12 +448,13 @@ static void kbd_key_area(const soft_kbd_key_t *key, const lv_area_t *board, lv_a
     lv_coord_t gap = LV_MAX(2, span / 280);
     lv_coord_t x1 = board->x1 + (lv_coord_t) (key->x * span / SOFT_KBD_UNITS);
     lv_coord_t x2 = board->x1 + (lv_coord_t) ((key->x + key->width) * span / SOFT_KBD_UNITS) - gap;
+    uint32_t last = key->row + kbd_key_rows(key) - 1;
     int y = key->row == 0 ? 0 : GEOM_ROW_Y + (key->row - 1) * GEOM_ROW_STEP;
-    int h = key->row == 0 ? GEOM_FN_H : GEOM_ROW_H;
+    int bottom = last == 0 ? GEOM_FN_H : GEOM_ROW_Y + (int) (last - 1) * GEOM_ROW_STEP + GEOM_ROW_H;
     out->x1 = x1;
     out->x2 = x2 - 1;
     out->y1 = board->y1 + (lv_coord_t) (y * height / GEOM_TOTAL_H);
-    out->y2 = board->y1 + (lv_coord_t) ((y + h) * height / GEOM_TOTAL_H) - 1;
+    out->y2 = board->y1 + (lv_coord_t) (bottom * height / GEOM_TOTAL_H) - 1;
 }
 
 /* Arrow keys as triangles: the system font may not carry the arrow glyphs. */
@@ -376,6 +491,98 @@ static void kbd_draw_arrow(lv_draw_ctx_t *ctx, const lv_area_t *area, uint16_t v
     lv_draw_polygon(ctx, &dsc, p, 3);
 }
 
+/* One line, centred and clipped to its key: a label wider than its key used to wrap, and the
+ * second line ("e" of Pause/Home, "Lk" of NumLk) showed under the key. */
+static void kbd_draw_text(lv_draw_ctx_t *ctx, const lv_area_t *area, const char *text, const lv_font_t *font,
+                          lv_color_t color, lv_opa_t opa) {
+    lv_point_t size;
+    lv_txt_get_size(&size, text, font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_EXPAND);
+    lv_draw_label_dsc_t label;
+    lv_draw_label_dsc_init(&label);
+    label.align = LV_TEXT_ALIGN_CENTER;
+    label.font = font;
+    label.color = color;
+    label.opa = opa;
+    label.flag = LV_TEXT_FLAG_EXPAND;
+    lv_area_t text_area;
+    text_area.x1 = (lv_coord_t) ((area->x1 + area->x2 + 1) / 2 - size.x / 2);
+    text_area.x2 = (lv_coord_t) (text_area.x1 + size.x);
+    text_area.y1 = (lv_coord_t) ((area->y1 + area->y2 + 1) / 2 - size.y / 2);
+    text_area.y2 = (lv_coord_t) (text_area.y1 + size.y);
+    lv_area_t clip;
+    const lv_area_t *saved_clip = ctx->clip_area;
+    if (!_lv_area_intersect(&clip, saved_clip, area)) {
+        return;
+    }
+    ctx->clip_area = &clip;
+    lv_draw_label(ctx, &label, &text_area, text, NULL);
+    ctx->clip_area = saved_clip;
+}
+
+static bool kbd_is_arrow(const soft_kbd_key_t *key) {
+    return key->virtual_key >= VK_LEFT && key->virtual_key <= VK_DOWN && key->action == KBD_ACT_KEY;
+}
+
+/* How strongly the pressed look shows on a key: full while it is down, fading after. */
+static lv_opa_t kbd_press_level(const soft_kbd_t *kbd, uint32_t index) {
+    if (index == kbd->pressed_key) {
+        return LV_OPA_COVER;
+    }
+    if (index == kbd->flash_key) {
+        uint32_t elapsed = lv_tick_elaps(kbd->flash_start);
+        if (elapsed < KBD_FLASH_MS) {
+            return (lv_opa_t) (LV_OPA_COVER - elapsed * LV_OPA_COVER / KBD_FLASH_MS);
+        }
+    }
+    return LV_OPA_TRANSP;
+}
+
+/* The pressed key's label, large, in a bubble above it (below it on the function row), so a
+ * tap on the remote or the gamepad shows which key went to the PC. */
+static void kbd_draw_bubble(lv_draw_ctx_t *ctx, soft_kbd_t *kbd, const lv_area_t *board, uint32_t index,
+                            lv_opa_t opa, const lv_font_t *font) {
+    const soft_kbd_key_t *key = &kbd_layout(kbd)->keys[index];
+    lv_area_t area;
+    kbd_key_area(key, board, &area);
+    lv_coord_t row_h = (lv_coord_t) (GEOM_ROW_H * lv_area_get_height(board) / GEOM_TOTAL_H);
+    const char *text = kbd_label(kbd, key);
+    lv_point_t size = {0, 0};
+    if (!kbd_is_arrow(key)) {
+        lv_txt_get_size(&size, text, font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_EXPAND);
+    }
+    lv_coord_t w = LV_MAX((lv_coord_t) (size.x + LV_DPX(36)), (lv_coord_t) (row_h * 3 / 2));
+    lv_coord_t h = (lv_coord_t) (row_h * 5 / 4);
+    lv_coord_t gap = LV_DPX(6);
+    lv_area_t bubble;
+    bubble.x1 = (lv_coord_t) ((area.x1 + area.x2) / 2 - w / 2);
+    bubble.x1 = LV_MAX(board->x1, LV_MIN(bubble.x1, (lv_coord_t) (board->x2 - w)));
+    bubble.x2 = (lv_coord_t) (bubble.x1 + w);
+    bubble.y2 = (lv_coord_t) (area.y1 - gap);
+    bubble.y1 = (lv_coord_t) (bubble.y2 - h);
+    if (bubble.y1 < board->y1) {
+        bubble.y1 = (lv_coord_t) (area.y2 + gap);
+        bubble.y2 = (lv_coord_t) (bubble.y1 + h);
+    }
+
+    lv_draw_rect_dsc_t rect;
+    lv_draw_rect_dsc_init(&rect);
+    rect.radius = LV_DPX(10);
+    rect.bg_color = lv_color_hex(KBD_KEY_PRESS);
+    rect.bg_opa = opa;
+    rect.border_color = lv_color_white();
+    rect.border_width = LV_DPX(3);
+    rect.border_opa = opa;
+    rect.shadow_color = lv_color_black();
+    rect.shadow_width = LV_DPX(18);
+    rect.shadow_opa = (lv_opa_t) (opa / 2);
+    lv_draw_rect(ctx, &rect, &bubble);
+    if (kbd_is_arrow(key)) {
+        kbd_draw_arrow(ctx, &bubble, key->virtual_key, lv_color_white());
+    } else {
+        kbd_draw_text(ctx, &bubble, text, font, lv_color_white(), opa);
+    }
+}
+
 static void kbd_draw(lv_event_t *e) {
     lv_obj_t *board = lv_event_get_target(e);
     soft_kbd_t *kbd = lv_event_get_user_data(e);
@@ -386,49 +593,74 @@ static void kbd_draw(lv_event_t *e) {
 
     const lv_font_t *font_large = lv_theme_get_font_normal(board);
     const lv_font_t *font_small = lv_theme_get_font_small(board);
-    bool focused = lv_obj_has_state(board, LV_STATE_FOCUSED);
+    const lv_font_t *font_tiny = global ? global->ui.fonts.fonts.tiny : NULL;
+    const lv_font_t *font_bubble = lv_theme_get_font_large(board);
+    bool show_selection = lv_obj_has_state(board, LV_STATE_FOCUSED) || kbd->pointer_hover;
 
     lv_draw_rect_dsc_t rect;
     lv_draw_rect_dsc_init(&rect);
     rect.radius = LV_DPX(6);
     rect.bg_opa = LV_OPA_COVER;
 
-    lv_draw_label_dsc_t label;
-    lv_draw_label_dsc_init(&label);
-    label.align = LV_TEXT_ALIGN_CENTER;
-
+    uint32_t bubble_key = KBD_NONE;
+    lv_opa_t bubble_opa = LV_OPA_TRANSP;
     for (uint32_t i = 0; i < layout->key_count; i++) {
         const soft_kbd_key_t *key = &layout->keys[i];
         lv_area_t area;
         kbd_key_area(key, &coords, &area);
         uint8_t latch = kbd_latch_of(key->action);
         bool marked = (latch && (kbd->latches & latch)) || (key->action == KBD_ACT_CAPS && kbd->caps);
-        bool selected = focused && i == kbd->selected;
+        bool selected = show_selection && i == kbd->selected;
+        lv_opa_t press = kbd_press_level(kbd, i);
         uint32_t fill = selected ? KBD_KEY_SELECT : marked ? KBD_KEY_MARKED
                                                            : key->action == KBD_ACT_CLOSE ? KBD_KEY_CLOSE : KBD_KEY_BG;
         rect.bg_color = lv_color_hex(fill);
+        rect.bg_opa = LV_OPA_COVER;
         lv_draw_rect(ctx, &rect, &area);
 
         lv_color_t ink = lv_color_hex(selected ? KBD_TEXT_SELECT : KBD_TEXT);
-        if (key->virtual_key >= VK_LEFT && key->virtual_key <= VK_DOWN && key->action == KBD_ACT_KEY) {
-            kbd_draw_arrow(ctx, &area, key->virtual_key, ink);
+        lv_area_t face = area;
+        if (press > LV_OPA_TRANSP) {
+            /* Pressed: a light ring and the key face pushed in, in blue. */
+            rect.bg_color = lv_color_hex(KBD_KEY_RING);
+            rect.bg_opa = press;
+            lv_draw_rect(ctx, &rect, &area);
+            lv_coord_t inset = LV_DPX(3);
+            face.x1 = (lv_coord_t) (face.x1 + inset);
+            face.y1 = (lv_coord_t) (face.y1 + inset);
+            face.x2 = (lv_coord_t) (face.x2 - inset);
+            face.y2 = (lv_coord_t) (face.y2 - inset);
+            rect.bg_color = lv_color_hex(KBD_KEY_PRESS);
+            lv_draw_rect(ctx, &rect, &face);
+            if (press > LV_OPA_50) {
+                ink = lv_color_white();
+            }
+            if (press > bubble_opa) {
+                bubble_opa = press;
+                bubble_key = i;
+            }
+        }
+
+        if (kbd_is_arrow(key)) {
+            kbd_draw_arrow(ctx, &face, key->virtual_key, ink);
             continue;
         }
         const char *text = kbd_label(kbd, key);
-        lv_coord_t room = (lv_coord_t) (lv_area_get_width(&area) - LV_DPX(4));
+        lv_coord_t room = (lv_coord_t) (lv_area_get_width(&face) - LV_DPX(4));
         const lv_font_t *font = font_large;
         lv_point_t size;
-        lv_txt_get_size(&size, text, font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        lv_txt_get_size(&size, text, font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_EXPAND);
         if (size.x > room || strlen(text) > 2) {
             font = font_small;
-            lv_txt_get_size(&size, text, font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+            lv_txt_get_size(&size, text, font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_EXPAND);
         }
-        label.font = font;
-        label.color = ink;
-        lv_area_t text_area = area;
-        text_area.y1 = (lv_coord_t) ((area.y1 + area.y2 + 1) / 2 - size.y / 2);
-        text_area.y2 = (lv_coord_t) (text_area.y1 + size.y);
-        lv_draw_label(ctx, &label, &text_area, text, NULL);
+        if (size.x > room && font_tiny) {
+            font = font_tiny;
+        }
+        kbd_draw_text(ctx, &face, text, font, ink, LV_OPA_COVER);
+    }
+    if (bubble_key != KBD_NONE) {
+        kbd_draw_bubble(ctx, kbd, &coords, bubble_key, bubble_opa, font_bubble ? font_bubble : font_large);
     }
 }
 
@@ -482,6 +714,7 @@ static void kbd_event(lv_event_t *e) {
             int v = key == LV_KEY_UP ? -1 : key == LV_KEY_DOWN ? 1 : 0;
             if (h || v) {
                 kbd->selected = kbd_move(kbd_layout(kbd), kbd->selected, h, v);
+                kbd->pointer_hover = false;
                 lv_obj_invalidate(kbd->board);
             } else if (key == LV_KEY_ESC) {
                 kbd_close(kbd);
@@ -505,6 +738,7 @@ static void kbd_event(lv_event_t *e) {
         case LV_EVENT_RELEASED:
         case LV_EVENT_PRESS_LOST:
             kbd_hold_release(kbd, &kbd->board_hold);
+            kbd_feedback_up(kbd);
             break;
         case LV_EVENT_FOCUSED:
         case LV_EVENT_DEFOCUSED:
@@ -526,6 +760,10 @@ static void container_delete_cb(lv_event_t *e) {
     }
     if (g_active_kbd == kbd) {
         g_active_kbd = NULL;
+    }
+    if (kbd->timer != NULL) {
+        lv_timer_del(kbd->timer);
+        kbd->timer = NULL;
     }
     kbd_hold_release(kbd, &kbd->board_hold);
     kbd_hold_release(kbd, &kbd->button_hold);
@@ -584,7 +822,10 @@ bool soft_keyboard_gamepad_shortcut(soft_kbd_gp_action_t action, bool pressed) {
         case SOFT_KBD_GP_SHIFT:
             if (pressed) {
                 kbd->latches ^= LATCH_SHIFT;
+                kbd_feedback_down(kbd, kbd_find_vk(kbd_layout(kbd), VK_LSHIFT));
                 kbd_refresh(kbd);
+            } else {
+                kbd_feedback_up(kbd);
             }
             return true;
         case SOFT_KBD_GP_LAYOUT:
@@ -597,9 +838,11 @@ bool soft_keyboard_gamepad_shortcut(soft_kbd_gp_action_t action, bool pressed) {
     }
     if (pressed) {
         kbd_hold_release(kbd, &kbd->button_hold);
+        kbd_feedback_down(kbd, kbd_find_vk(kbd_layout(kbd), vk));
         kbd_hold_press(kbd, &kbd->button_hold, vk);
     } else if (kbd->button_hold.active && kbd->button_hold.vk == vk) {
         kbd_hold_release(kbd, &kbd->button_hold);
+        kbd_feedback_up(kbd);
     }
     return true;
 }
@@ -629,6 +872,9 @@ lv_obj_t *soft_keyboard_create(lv_obj_t *parent, session_t *session,
     kbd->on_close_userdata = userdata;
     kbd->layout = app_configuration->keyboard_layout;
     kbd->selected = SOFT_KBD_HOME_KEY;
+    kbd->pressed_key = KBD_NONE;
+    kbd->flash_key = KBD_NONE;
+    kbd->last_pointer = (lv_point_t) {LV_COORD_MIN, LV_COORD_MIN};
     kbd->group = lv_group_create();
     kbd->text_close = locstr("Close");
     kbd->text_space = locstr("Space");
@@ -681,6 +927,7 @@ lv_obj_t *soft_keyboard_create(lv_obj_t *parent, session_t *session,
     lv_obj_add_event_cb(board, kbd_event, LV_EVENT_ALL, kbd);
     lv_group_add_obj(kbd->group, board);
     lv_group_focus_obj(board);
+    kbd->timer = lv_timer_create(kbd_timer_cb, 16, kbd);
 
     lv_obj_t *hints = button_hint_bar_create(panel);
     button_hint_bar_add(hints, UI_BUTTON_A, locstr("Type"));
