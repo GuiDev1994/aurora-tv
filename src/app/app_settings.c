@@ -149,6 +149,7 @@ void settings_initialize(app_settings_t *config, char *conf_dir) {
     set_string(&config->decoder, "auto");
     config->audio_device = NULL;
     config->sops = true;
+    config->wol_keep_retrying = true;
     config->localaudio = false;
     config->fullscreen = true;
     if (!config->fullscreen) {
@@ -268,6 +269,7 @@ bool settings_save(app_settings_t *config) {
 
     ini_write_section(fp, "host");
     ini_write_bool(fp, "sops", config->sops);
+    ini_write_bool(fp, "wol_keep_retrying", config->wol_keep_retrying);
     ini_write_bool(fp, "localaudio", config->localaudio);
     ini_write_bool(fp, "quitappafter", config->quitappafter);
     ini_write_bool(fp, "autoresume", config->autoresume);
@@ -520,8 +522,6 @@ static int settings_parse(app_settings_t *config, const char *section, const cha
                INI_FULL_MATCH("video", "vsync_pacing") ||
                INI_NAME_MATCH("stream_hud") ||
                INI_NAME_MATCH("high_priority_stream") ||
-               /* Always on since 2026-12: "Wake" keeps polling until the host answers. */
-               INI_NAME_MATCH("wol_keep_retrying") ||
                /* Audio-cut experiments that did not stop the C5 cuts (2026-12). */
                INI_FULL_MATCH("audio", "audio_lead_ms") ||
                INI_FULL_MATCH("audio", "audio_sequential_pts") ||
@@ -550,6 +550,8 @@ static int settings_parse(app_settings_t *config, const char *section, const cha
         config->stream.audioConfiguration = parse_audio_config(value);
     } else if (INI_NAME_MATCH("sops")) {
         config->sops = INI_IS_TRUE(value);
+    } else if (INI_NAME_MATCH("wol_keep_retrying")) {
+        config->wol_keep_retrying = INI_IS_TRUE(value);
     } else if (INI_NAME_MATCH("localaudio")) {
         config->localaudio = INI_IS_TRUE(value);
     } else if (INI_NAME_MATCH("quitappafter")) {

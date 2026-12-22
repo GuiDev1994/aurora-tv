@@ -111,12 +111,10 @@ int session_worker(session_t *session) {
     }
 #endif
     short gamepad_mask;
-    /* Refresh local pad list so Arrival can announce every attached controller
-     * (2nd DualSense on webOS often missed JOYDEVICEADDED). Always launch with
+    /* session_create() refreshed the pad list on the main thread. Always launch with
      * gcmap=0 on Sunshine/Apollo: a non-zero mask plus Controller Arrival made
      * the host allocate two ViGEm pads for one physical controller on first connect.
      * GFE still needs the bitmap at launch. */
-    app_input_scan_gamepads(&app->input);
     if (server->isGfe) {
         gamepad_mask = app_input_gamepads_mask(&app->input);
     } else {

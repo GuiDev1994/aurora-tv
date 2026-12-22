@@ -53,6 +53,8 @@ typedef struct {
     lv_timer_t *wake_retry_timer;
     uint32_t wake_retry_started, wake_poll_last;
     bool wake_poll_active;
+    /** "Reconnect automatically after Wake" as it was when Wake was pressed. */
+    bool wake_auto;
     /** "Retry" was pressed and the host has not answered yet. */
     bool connecting;
     /** Why the last wake failed, shown on the Offline screen. NULL if there is nothing to say. */

@@ -37,6 +37,8 @@ static void set_last_used_gamepad(app_input_t *input, const app_gamepad_state_t 
  * sending nothing until it was turned off and Aurora restarted; the pads present at start,
  * long settled, never did. */
 #define GAMEPAD_EXTRAS_DELAY_MS 2000
+/* After the DualSense setting changes; also lets the host finish removing the old pad. */
+#define GAMEPAD_SETTING_DELAY_MS 1000
 #define GAMEPAD_RETRY_INTERVAL_MS 700
 #define GAMEPAD_RETRY_MAX 5
 
@@ -116,11 +118,17 @@ bool app_input_init_gamepad(app_input_t *input, int device_index) {
     return false;
 }
 
+static void schedule_retry(app_input_t *input, int device_index);
+
 void app_input_gamepad_device_added(app_input_t *input, int device_index) {
     init_retryable = false;
     if (app_input_init_gamepad(input, device_index) || !init_retryable) {
         return;
     }
+    schedule_retry(input, device_index);
+}
+
+static void schedule_retry(app_input_t *input, int device_index) {
     SDL_JoystickID instance_id = SDL_JoystickGetDeviceInstanceID(device_index);
     if (instance_id < 0) {
         return;
@@ -153,10 +161,18 @@ static stream_input_t *gamepad_stream_input(app_input_t *input) {
 }
 
 #if TARGET_WEBOS
+static bool gamepad_wants_extras(const app_gamepad_state_t *state) {
+    return app_configuration->dualsense_audio &&
+           SDL_GameControllerGetType(state->controller) == SDL_CONTROLLER_TYPE_PS5;
+}
+
 static void gamepad_attach_extras(app_gamepad_state_t *state) {
     state->extras_pending = false;
+    if (!gamepad_wants_extras(state) || state->ds_hid != NULL) {
+        return;
+    }
     state->ds_hid = dualsense_hid_open(state->controller);
-    if (state->ds_hid != NULL && app_configuration->dualsense_audio) {
+    if (state->ds_hid != NULL) {
         bool bt = dualsense_hid_is_bluetooth(state->ds_hid);
         int bt_fd = bt ? dualsense_hid_dup_fd(state->ds_hid) : -1;
         state->ds_audio = (!bt || bt_fd >= 0) &&
@@ -176,12 +192,10 @@ void app_input_gamepad_tick(app_input_t *input) {
         }
         gamepad_attach_extras(state);
         stream_input_t *stream_input = gamepad_stream_input(input);
-        if (state->ds_audio && stream_input != NULL &&
-            (stream_input->announcedGamepadMask & (1u << (unsigned) state->gs_id))) {
-            /* Announced to the host before its waveform output existed: announce it again so
-             * the host's pad carries haptics (and the speaker) too. */
-            commons_log_info("Input", "Controller #%d re-announced with DualSense feedback", state->gs_id);
-            stream_input_send_gamepad_remove(stream_input, state);
+        if (stream_input != NULL && stream_input->started) {
+            /* Held back until now (stream_input_gamepad_sends_moonlight): the host gets one
+             * arrival with everything in it. Removing the pad and announcing it again right
+             * away made the host unplug a controller it had just plugged in. */
             stream_input_send_gamepad_arrive(stream_input, state);
         }
     }
@@ -217,8 +231,48 @@ void app_input_gamepad_tick(app_input_t *input) {
     }
 }
 
+void app_input_dualsense_setting_changed(app_input_t *input) {
+#if TARGET_WEBOS
+    stream_input_t *stream_input = gamepad_stream_input(input);
+    for (size_t i = 0; i < input->max_num_gamepads; i++) {
+        app_gamepad_state_t *state = &input->gamepads[i];
+        if (state->instance_id == -1 || state->controller == NULL ||
+            SDL_GameControllerGetType(state->controller) != SDL_CONTROLLER_TYPE_PS5) {
+            continue;
+        }
+        /* The host learns what the pad can do on arrival only: take it away now, and the tick
+         * announces it again, with or without the DualSense features. */
+        if (stream_input != NULL) {
+            stream_input_send_gamepad_remove(stream_input, state);
+        }
+        if (!app_configuration->dualsense_audio) {
+            if (state->ds_audio) {
+                dualsense_audio_detach(state->gs_id);
+                state->ds_audio = false;
+            }
+            dualsense_hid_close(state->ds_hid, true);
+            state->ds_hid = NULL;
+            state->rumble_held = false;
+        }
+        state->extras_pending = true;
+        state->extras_due = SDL_GetTicks() + GAMEPAD_SETTING_DELAY_MS;
+    }
+#else
+    (void) input;
+#endif
+}
+
 int app_input_scan_gamepads(app_input_t *input) {
     int opened = 0;
+    /* A pad that left without a REMOVED event keeps its slot and its place on the host. */
+    for (size_t i = 0; i < input->max_num_gamepads; i++) {
+        const app_gamepad_state_t *state = &input->gamepads[i];
+        if (state->instance_id != -1 && state->controller != NULL &&
+            !SDL_GameControllerGetAttached(state->controller)) {
+            commons_log_warn("Input", "Controller #%d is gone, closing it", state->gs_id);
+            app_input_close_gamepad(input, state->instance_id);
+        }
+    }
     input->scanning = true;
     int num = SDL_NumJoysticks();
     for (int device_index = 0; device_index < num; device_index++) {
@@ -231,8 +285,12 @@ int app_input_scan_gamepads(app_input_t *input) {
             continue;
         }
 #endif
+        init_retryable = false;
         if (app_input_init_gamepad(input, device_index)) {
             opened++;
+        } else if (init_retryable) {
+            /* Its ADDED event is dropped below, so nothing else would try it again. */
+            schedule_retry(input, device_index);
         }
     }
     input->scanning = false;
@@ -320,7 +378,8 @@ app_gamepad_state_t *app_input_gamepad_state_init(app_input_t *input, SDL_GameCo
         return NULL;
     }
     app_gamepad_state_t *state = &input->gamepads[index];
-    if (state->gs_id < 0) {
+    /* A remembered id may have gone to another pad meanwhile. */
+    if (state->gs_id < 0 || (input->activeGamepadMask & (1 << state->gs_id)) != 0) {
         short gsId = next_gamepad_gs_id(input);
         if (gsId < 0) {
             return NULL;
@@ -330,6 +389,9 @@ app_gamepad_state_t *app_input_gamepad_state_init(app_input_t *input, SDL_GameCo
     SDL_Joystick *joystick = SDL_GameControllerGetJoystick(controller);
     SDL_JoystickID sdl_id = SDL_JoystickInstanceID(joystick);
 
+#if !SDL_VERSION_ATLEAST(2, 0, 9)
+    /* Only for the SDL_Haptic rumble path. It was opened on newer SDL too, and never closed:
+     * one more handle on the pad's device for every reconnection, until Aurora quit. */
     SDL_Haptic *haptic = SDL_HapticOpenFromJoystick(joystick);
     unsigned int haptic_bits = SDL_HapticQuery(haptic);
     commons_log_debug("Input", "Controller #%d has supported haptic bits: %x", state->gs_id, haptic_bits);
@@ -337,6 +399,7 @@ app_gamepad_state_t *app_input_gamepad_state_init(app_input_t *input, SDL_GameCo
         SDL_HapticClose(haptic);
         haptic = NULL;
     }
+#endif
     state->instance_id = sdl_id;
     state->controller = controller;
     state->guid = SDL_JoystickGetGUID(joystick);
@@ -352,7 +415,9 @@ app_gamepad_state_t *app_input_gamepad_state_init(app_input_t *input, SDL_GameCo
     state->haptic_effect_id = -1;
 #endif
 #if TARGET_WEBOS
-    if (input->scanning) {
+    if (!gamepad_wants_extras(state)) {
+        state->extras_pending = false;
+    } else if (input->scanning) {
         gamepad_attach_extras(state);
     } else {
         /* Hotplugged: let SDL finish bringing the pad up before we write to it. */
@@ -377,7 +442,8 @@ void app_input_gamepad_state_deinit(app_gamepad_state_t *state) {
     if (state->ds_audio) {
         dualsense_audio_detach(state->gs_id);
     }
-    dualsense_hid_close(state->ds_hid);
+    /* The pad is gone: no last report to a link that is closing. */
+    dualsense_hid_close(state->ds_hid, false);
     state->ds_hid = NULL;
 #endif
     short gsId = state->gs_id;
@@ -601,6 +667,12 @@ static bool app_input_gamepad_is_ps5(SDL_GameController *controller) {
 
 static int app_input_gamepad_send_ps5_effect(app_input_t *input, unsigned short controllerNumber,
                                              const void *data, int size) {
+#if TARGET_WEBOS
+    /* DualSense features off: the pad gets nothing but SDL's own rumble and light. */
+    if (!app_configuration->dualsense_audio) {
+        return -1;
+    }
+#endif
 #if SDL_VERSION_ATLEAST(2, 0, 18)
     app_gamepad_state_t *state = app_input_gamepad_state_by_gs_id(input, controllerNumber);
     if (state == NULL || state->controller == NULL || !app_input_gamepad_is_ps5(state->controller)) {

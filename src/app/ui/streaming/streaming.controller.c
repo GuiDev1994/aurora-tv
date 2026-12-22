@@ -103,6 +103,8 @@ static bool shortcuts_page_shown(streaming_controller_t *controller);
 
 static void quick_page_show(streaming_controller_t *controller);
 
+static void quick_refresh(streaming_controller_t *controller);
+
 static void quick_page_close(streaming_controller_t *controller);
 
 static void quick_page_hide(streaming_controller_t *controller);
@@ -114,6 +116,10 @@ static void open_quick_settings(lv_event_t *event);
 static void shortcuts_rebuild(streaming_controller_t *controller, int focus_index);
 
 static void dock_navigate(streaming_controller_t *controller, uint32_t key);
+
+static void log_row_clicked(lv_event_t *event);
+
+static void log_changed(void *userdata);
 
 static void streaming_set_stats_pinned(streaming_controller_t *controller, bool pinned);
 
@@ -595,6 +601,7 @@ static void on_view_created(lv_fragment_t *self, lv_obj_t *view) {
     lv_obj_add_event_cb(controller->vmouse_btn, toggle_vmouse, LV_EVENT_CLICKED, self);
     lv_obj_add_event_cb(controller->shortcuts_btn, open_shortcuts, LV_EVENT_CLICKED, self);
     lv_obj_add_event_cb(controller->stats_btn, stats_card_clicked, LV_EVENT_CLICKED, self);
+    lv_obj_add_event_cb(controller->log_btn, log_row_clicked, LV_EVENT_CLICKED, self);
     lv_obj_add_event_cb(controller->settings_btn, open_quick_settings, LV_EVENT_CLICKED, self);
     controller->shortcuts_group = lv_group_create();
     lv_group_set_wrap(controller->shortcuts_group, false);
@@ -622,6 +629,16 @@ static void on_view_created(lv_fragment_t *self, lv_obj_t *view) {
     controller->notice_label = notice_label;
 
     stats_bind(controller);
+
+    /* The log panel outlives the stream; its close button joins the menu's focus until then. */
+    lv_obj_t *log_close = log_overlay_get_close_btn();
+    if (log_close != NULL) {
+        lv_group_add_obj(controller->group, log_close);
+        lv_obj_add_event_cb(log_close, overlay_key_cb, LV_EVENT_KEY, controller);
+        lv_obj_add_event_cb(log_close, on_cancel_key, LV_EVENT_CANCEL, controller);
+    }
+    log_overlay_set_changed_cb(log_changed, controller);
+    log_changed(controller);
 
 #if TARGET_WEBOS
     if (controller->global->settings.block_tv_app_keys) {
@@ -693,6 +710,14 @@ static void on_delete_obj(lv_fragment_t *self, lv_obj_t *view) {
     }
     if (controller->stats->parent != controller->overlay) {
         lv_obj_del(controller->stats);
+    }
+    log_overlay_set_changed_cb(NULL, NULL);
+    log_overlay_set_right_inset(0);
+    lv_obj_t *log_close = log_overlay_get_close_btn();
+    if (log_close != NULL) {
+        lv_obj_remove_event_cb_with_user_data(log_close, overlay_key_cb, controller);
+        lv_obj_remove_event_cb_with_user_data(log_close, on_cancel_key, controller);
+        lv_group_remove_obj(log_close);
     }
     app_input_set_group(&controller->global->ui.input, NULL);
     lv_group_del(controller->group);
@@ -797,6 +822,7 @@ bool show_overlay(streaming_controller_t *controller) {
 
     /* The game keeps its full size under the dock; only the mouse is handed to the menu. */
     overlay_release_mouse(controller);
+    log_overlay_set_right_inset(streaming_dock_width());
     streaming_stats_fit(controller);
     streaming_refresh_stats();
 
@@ -840,9 +866,11 @@ static void hide_overlay_impl(streaming_controller_t *controller) {
         quick_page_hide(controller);
     }
     /* A pinned panel stays up while playing; don't leave the focus outline on it. */
-    if (stats_btn_focused(controller)) {
+    if (stats_btn_focused(controller) ||
+        lv_group_get_focused(controller->group) == log_overlay_get_close_btn()) {
         lv_group_focus_obj(controller->kbd_btn);
     }
+    log_overlay_set_right_inset(0);
     if (!overlay_showing) {
         return;
     }
@@ -894,20 +922,23 @@ static void overlay_key_cb(lv_event_t *e) {
     }
 }
 
-/* The dock is a small grid: two cards per row, then Settings, then Disconnect / Quit game.
- * The stats panel's two buttons sit "above" it, as they did over the old action bar. */
+/* The dock is a small grid: two cards per row, then Log, Settings, and Disconnect / Quit game.
+ * The stats panel's two buttons sit "above" it, as they did over the old action bar, and the
+ * log's close button "below" it. */
 static void dock_navigate(streaming_controller_t *controller, uint32_t key) {
-    lv_obj_t *rows[5][2] = {
+    lv_obj_t *rows[7][2] = {
             {controller->stats_compact_btn, controller->stats_pin},
             {controller->kbd_btn,           controller->vmouse_btn},
             {controller->shortcuts_btn,     controller->stats_btn},
+            {controller->log_btn,      NULL},
             {controller->settings_btn, NULL},
             {controller->suspend_btn,       controller->quit_btn},
+            {log_overlay_get_close_btn(), NULL},
     };
-    const int row_count = 5;
+    const int row_count = log_overlay_is_enabled() && rows[6][0] != NULL ? 7 : 6;
     lv_obj_t *focused = lv_group_get_focused(controller->group);
     int row = 1, col = 0;
-    for (int r = 0; r < row_count; r++) {
+    for (int r = 0; r < 7; r++) {
         for (int c = 0; c < 2; c++) {
             if (rows[r][c] != NULL && rows[r][c] == focused) {
                 row = r;
@@ -959,6 +990,29 @@ static void stats_card_clicked(lv_event_t *event) {
     streaming_set_stats_pinned(controller, !overlay_pinned);
 }
 
+static void log_row_clicked(lv_event_t *event) {
+    (void) event;
+    log_overlay_set_enabled(!log_overlay_is_enabled());
+}
+
+/* Shown, frozen or closed, from the menu, the yellow key, the settings or its own button. */
+static void log_changed(void *userdata) {
+    streaming_controller_t *controller = userdata;
+    if (log_overlay_is_enabled()) {
+        lv_obj_add_state(controller->log_btn, LV_STATE_CHECKED);
+    } else {
+        lv_obj_clear_state(controller->log_btn, LV_STATE_CHECKED);
+        if (lv_group_get_focused(controller->group) == log_overlay_get_close_btn()) {
+            /* Not left on a button that is gone. */
+            lv_group_focus_obj(controller->log_btn);
+            lv_obj_add_state(controller->log_btn, LV_STATE_FOCUS_KEY);
+        }
+    }
+    if (quick_page_shown(controller)) {
+        quick_refresh(controller);
+    }
+}
+
 /* Settings open as a card over the running game; the stream menu keeps blocking game input
  * (overlay_showing stays true) until the card closes and the dock comes back. */
 static void open_settings_impl(streaming_controller_t *controller) {
@@ -1002,9 +1056,9 @@ typedef enum {
     QUICK_STATS_STYLE,
     QUICK_STATS_POSITION,
     QUICK_STATS_AT_START,
+    QUICK_LOGS,
     QUICK_MOUSE,
     QUICK_KEYBOARD_LAYOUT,
-    QUICK_LOGS,
 #if TARGET_WEBOS
     QUICK_PICTURE_METHOD,
     QUICK_PICTURE_BRIGHTNESS,

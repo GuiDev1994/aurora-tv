@@ -126,6 +126,12 @@ lv_obj_t *streaming_scene_create(lv_fragment_t *self, lv_obj_t *parent) {
     controller->shortcuts_btn = dock_card(cards, controller, MAT_SYMBOL_BOLT, locstr("Shortcuts"), UI_BUTTON_LB);
     controller->stats_btn = dock_card(cards, controller, MAT_SYMBOL_BAR_CHART, locstr("Stats"), UI_BUTTON_RB);
 
+    /* An on/off row like the Stats card above it: blue while the log shows, no chevron. */
+    controller->log_btn = dock_row_btn(page, controller, MAT_SYMBOL_INFO, locstr("On-screen log"));
+    lv_obj_set_style_bg_color(controller->log_btn, lv_color_hex(0x2563EB), LV_STATE_CHECKED);
+    lv_obj_set_style_bg_color(controller->log_btn, lv_color_hex(0x2563EB), LV_STATE_CHECKED | LV_STATE_FOCUS_KEY);
+    lv_obj_del(lv_obj_get_child(controller->log_btn, -1));
+
     lv_obj_t *settings_btn = dock_row_btn(page, controller, MAT_SYMBOL_SETTINGS, locstr("Settings"));
     controller->settings_btn = settings_btn;
 
@@ -572,7 +578,7 @@ static lv_obj_t *dock_card(lv_obj_t *parent, streaming_controller_t *controller,
     dock_take_focus(card, controller);
     dock_focus_style(card);
     /* Two per row: half the row minus half the gap. */
-    lv_obj_set_size(card, LV_PCT(48), LV_DPX(84));
+    lv_obj_set_size(card, LV_PCT(48), LV_DPX(72));
     lv_obj_set_style_radius(card, LV_DPX(12), 0);
     lv_obj_set_style_pad_all(card, LV_DPX(10), 0);
     lv_obj_set_style_bg_color(card, lv_color_hex(0x1C2028), 0);
@@ -603,7 +609,7 @@ static lv_obj_t *dock_row_btn(lv_obj_t *parent, streaming_controller_t *controll
     lv_obj_t *btn = lv_btn_create(parent);
     dock_take_focus(btn, controller);
     dock_focus_style(btn);
-    lv_obj_set_size(btn, LV_PCT(100), LV_DPX(52));
+    lv_obj_set_size(btn, LV_PCT(100), LV_DPX(42));
     lv_obj_set_style_radius(btn, LV_DPX(12), 0);
     lv_obj_set_style_pad_hor(btn, LV_DPX(12), 0);
     lv_obj_set_style_pad_gap(btn, LV_DPX(10), 0);

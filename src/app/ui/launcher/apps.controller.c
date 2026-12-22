@@ -189,6 +189,8 @@ static const action_cb_t action_callbacks_unpaired[] = {action_cb_pair};
 static const char *actions_apps_none[] = {""};
 static const char *action_labels_waking[] = {translatable("Cancel"), ""};
 static const action_cb_t action_callbacks_waking[] = {action_cb_wake_cancel};
+static const char *action_labels_waking_manual[] = {translatable("Retry"), translatable("Cancel"), ""};
+static const action_cb_t action_callbacks_waking_manual[] = {action_cb_host_reload, action_cb_wake_cancel};
 
 static void apps_controller_ctor(lv_fragment_t *self, void *args) {
     apps_fragment_t *controller = (apps_fragment_t *) self;
@@ -647,9 +649,15 @@ static void show_waking(apps_fragment_t *fragment) {
         return;
     }
     show_error(fragment, locstr("Waking computer"),
-               locstr("Waiting for the computer to finish starting up. This can take a minute."), NULL);
+               fragment->wake_auto
+               ? locstr("Waiting for the computer to finish starting up. This can take a minute.")
+               : locstr("The computer is starting up. This can take a minute. Press \"Retry\" to connect."), NULL);
     lv_obj_clear_flag(fragment->wake_row, LV_OBJ_FLAG_HIDDEN);
-    set_actions(fragment, action_labels_waking, action_callbacks_waking);
+    if (fragment->wake_auto) {
+        set_actions(fragment, action_labels_waking, action_callbacks_waking);
+    } else {
+        set_actions(fragment, action_labels_waking_manual, action_callbacks_waking_manual);
+    }
     lv_btnmatrix_clear_btn_ctrl_all(fragment->actions, LV_BTNMATRIX_CTRL_DISABLED);
     lv_group_focus_obj(fragment->actions);
     lv_obj_add_state(fragment->actions, LV_STATE_FOCUS_KEY);
@@ -979,6 +987,8 @@ static void action_cb_wol(apps_fragment_t *controller, lv_obj_t *buttons, uint16
 static void action_cb_host_reload(apps_fragment_t *controller, lv_obj_t *buttons, uint16_t index) {
     LV_UNUSED(buttons);
     LV_UNUSED(index);
+    // Also reached from the waking screen when it does not reconnect by itself.
+    wake_retry_stop(controller);
     controller->wake_note = NULL;
     controller->connecting = true;
     update_view_state(controller);
@@ -1003,6 +1013,7 @@ static void wake_retry_start(apps_fragment_t *controller) {
         return;
     }
     controller->wake_poll_active = false;
+    controller->wake_auto = app_configuration->wol_keep_retrying;
     controller->wake_note = NULL;
     controller->wake_retry_started = controller->wake_poll_last = SDL_GetTicks();
     controller->wake_retry_timer = lv_timer_create(wake_retry_tick, WAKE_RETRY_TICK_MS, controller);
@@ -1036,7 +1047,9 @@ static void wake_retry_tick(lv_timer_t *timer) {
     const uint32_t elapsed = now - controller->wake_retry_started;
     if (elapsed >= WAKE_RETRY_TIMEOUT_MS) {
         wake_retry_stop(controller);
-        controller->wake_note = locstr("The computer did not answer within two minutes. Check that Wake-on-LAN is "
+        // Without automatic reconnection nobody asked the host, so there is nothing to report.
+        controller->wake_note = !controller->wake_auto ? NULL :
+                                locstr("The computer did not answer within two minutes. Check that Wake-on-LAN is "
                                        "enabled on it.");
         update_view_state(controller);
         return;
@@ -1048,7 +1061,7 @@ static void wake_retry_tick(lv_timer_t *timer) {
         lv_label_set_text(controller->wake_elapsed, text);
     }
     // One poll at a time: an unanswered one can outlast the interval.
-    if (!controller->wake_poll_active && now - controller->wake_poll_last >= WAKE_RETRY_INTERVAL_MS) {
+    if (controller->wake_auto && !controller->wake_poll_active && now - controller->wake_poll_last >= WAKE_RETRY_INTERVAL_MS) {
         controller->wake_poll_active = true;
         pcmanager_request_update(pcmanager, &controller->uuid, wake_poll_cb, NULL);
     }

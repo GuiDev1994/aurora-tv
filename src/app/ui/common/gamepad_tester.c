@@ -782,6 +782,7 @@ static void gt_change(gamepad_tester_t *t, int step) {
 #if TARGET_WEBOS
         case GT_ROW_DS_AUDIO:
             app_configuration->dualsense_audio = !app_configuration->dualsense_audio;
+            app_input_dualsense_setting_changed(&global->input);
             break;
 #endif
         default:
@@ -920,7 +921,7 @@ static void gt_strings(gamepad_tester_t *t) {
     t->s_row_titles[GT_ROW_DEADZONE] = locstr("Analog stick deadzone");
     t->s_row_titles[GT_ROW_BATTERY] = locstr("Report battery to host");
 #if TARGET_WEBOS
-    t->s_row_titles[GT_ROW_DS_AUDIO] = locstr("DualSense haptics and speaker");
+    t->s_row_titles[GT_ROW_DS_AUDIO] = locstr("DualSense features");
 #endif
     t->s_on = locstr("On");
     t->s_off = locstr("Off");

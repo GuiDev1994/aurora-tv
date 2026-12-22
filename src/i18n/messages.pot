@@ -1109,7 +1109,7 @@ msgstr ""
 msgid "CPU / RAM"
 msgstr ""
 
-msgid "DualSense haptics and speaker"
+msgid "DualSense features"
 msgstr ""
 
 msgid ""
@@ -1254,4 +1254,16 @@ msgstr ""
 
 #: src/app/ui/launcher/apps.controller.c
 msgid "The computer did not answer within two minutes. Check that Wake-on-LAN is enabled on it."
+msgstr ""
+
+#: src/app/ui/settings/panes/host.pane.c
+msgid "Reconnect automatically after Wake"
+msgstr ""
+
+#: src/app/ui/settings/panes/host.pane.c
+msgid "After \"Wake\", keep trying until the computer answers, for up to two minutes."
+msgstr ""
+
+#: src/app/ui/launcher/apps.controller.c
+msgid "The computer is starting up. This can take a minute. Press \"Retry\" to connect."
 msgstr ""

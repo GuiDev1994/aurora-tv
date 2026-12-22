@@ -83,6 +83,10 @@ session_t *session_create(app_t *app, const CONFIGURATION *config, const SERVER_
         worker_fn = (SDL_ThreadFunction) session_worker_embedded;
     }
 #endif
+    /* Refresh the pad list so Arrival can announce every attached controller (2nd DualSense on
+     * webOS often missed JOYDEVICEADDED). Here and not in the worker: opening and closing pads
+     * there raced with the main thread doing the same for one that was reconnecting. */
+    app_input_scan_gamepads(&app->input);
     session->thread = SDL_CreateThread(worker_fn, "session", session);
     return session;
 }

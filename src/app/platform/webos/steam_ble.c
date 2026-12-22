@@ -170,12 +170,13 @@ static void scan_bt_status(addr_list_t *out) {
     jdomparser_release(&parser);
 }
 
-/* Bluetooth (Bus=0005) input nodes from Valve, in case the service names the controller differently. */
-static void scan_input_devices(addr_list_t *out) {
+/* Bluetooth (Bus=0005) input nodes from Valve. True if there is any, with or without an address. */
+static bool scan_input_devices(addr_list_t *out) {
     FILE *f = fopen("/proc/bus/input/devices", "r");
     if (f == NULL) {
-        return;
+        return false;
     }
+    bool any = false;
     char line[512];
     bool valve_bt = false;
     while (fgets(line, sizeof(line), f) != NULL) {
@@ -183,11 +184,13 @@ static void scan_input_devices(addr_list_t *out) {
             valve_bt = false;
         } else if (strncmp(line, "I: Bus=0005", 11) == 0) {
             valve_bt = strstr(line, VALVE_VENDOR) != NULL;
+            any |= valve_bt;
         } else if (valve_bt && strncmp(line, "U: Uniq=", 8) == 0) {
             list_add(out, line + 8, strcspn(line + 8, " \r\n"));
         }
     }
     fclose(f);
+    return any;
 }
 
 /*
@@ -445,8 +448,11 @@ static void *watch_proc(void *arg) {
         if (scan) {
             scanned = now;
             addr_list_t found = {.count = 0};
-            scan_bt_status(&found);
-            scan_input_devices(&found);
+            /* Ask the Bluetooth service only with a Valve controller there. This ran every 3 s
+             * for everyone, all the time Aurora was open. */
+            if (scan_input_devices(&found)) {
+                scan_bt_status(&found);
+            }
             update_pads(state, &found);
         }
         for (int i = 0; i < MAX_PADS && !atomic_load(&state->stop); i++) {

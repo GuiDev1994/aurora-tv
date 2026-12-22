@@ -19,8 +19,9 @@
 
 /* The stack re-enters sniff within seconds; a call replies in 1-3 ms. */
 #define REASSERT_MS 250
-/* Pads attach and leave mid-session. */
-#define RESCAN_MS 2000
+/* A pad that connects mid-session is left alone this long. Mode commands during its own
+ * connection setup are a suspect for pads that came back dead until Aurora quit. */
+#define SETTLE_MS 5000
 #define MAX_PADS 4
 #define ADDR_LEN 18
 
@@ -30,6 +31,8 @@ struct webos_bt_sniff_state {
 
 typedef struct {
     char addr[MAX_PADS][ADDR_LEN];
+    /* When the pad may be asked out of sniff; 0 for the ones present at the start. */
+    uint64_t ready_ms[MAX_PADS];
     int count;
 } pad_list_t;
 
@@ -39,20 +42,20 @@ static uint64_t now_ms(void) {
     return (uint64_t) ts.tv_sec * 1000ULL + (uint64_t) ts.tv_nsec / 1000000ULL;
 }
 
-static bool list_contains(const pad_list_t *list, const char *addr) {
+static int list_find(const pad_list_t *list, const char *addr) {
     for (int i = 0; i < list->count; i++) {
         if (strcmp(list->addr[i], addr) == 0) {
-            return true;
+            return i;
         }
     }
-    return false;
+    return -1;
 }
 
 /* One /proc/bus/input/devices record (blank-line separated). A pad is a node with a joystick
  * handler (jsN), which also skips its touchpad/motion nodes sharing the address. Bus=0005 is
  * Bluetooth: a wired pad publishes its MAC in Uniq too. */
 static void consider_record(pad_list_t *out, bool bluetooth, bool joystick, const char *uniq) {
-    if (!bluetooth || !joystick || uniq[0] == '\0' || out->count >= MAX_PADS || list_contains(out, uniq)) {
+    if (!bluetooth || !joystick || uniq[0] == '\0' || out->count >= MAX_PADS || list_find(out, uniq) >= 0) {
         return;
     }
     snprintf(out->addr[out->count++], ADDR_LEN, "%s", uniq);
@@ -94,40 +97,39 @@ static void scan_pads(pad_list_t *out) {
     fclose(f);
 }
 
-static bool lists_equal(const pad_list_t *a, const pad_list_t *b) {
-    if (a->count != b->count) {
-        return false;
-    }
-    for (int i = 0; i < a->count; i++) {
-        if (!list_contains(b, a->addr[i])) {
-            return false;
+/* Reads the connected pads again, keeping the times of those already known. */
+static void refresh_pads(pad_list_t *pads, uint64_t now, bool first) {
+    pad_list_t found;
+    scan_pads(&found);
+    for (int i = 0; i < found.count; i++) {
+        int known = list_find(pads, found.addr[i]);
+        if (known >= 0) {
+            found.ready_ms[i] = pads->ready_ms[known];
+            continue;
         }
+        found.ready_ms[i] = first ? 0 : now + SETTLE_MS;
+        commons_log_info("BtSniff", "Holding %s out of Bluetooth sniff%s", found.addr[i],
+                         first ? "" : " once it settles");
     }
-    return true;
+    *pads = found;
 }
 
 static void *keeper_proc(void *arg) {
     webos_bt_sniff_state_t *state = arg;
     pad_list_t pads = {.count = 0};
-    uint64_t scanned = 0, asserted = 0;
-    bool failed_logged = false;
+    uint64_t asserted = 0;
+    bool first = true, failed_logged = false;
     while (!atomic_load(&state->stop)) {
         uint64_t now = now_ms();
-        if (scanned == 0 || now - scanned >= RESCAN_MS) {
-            scanned = now;
-            pad_list_t found;
-            scan_pads(&found);
-            if (!lists_equal(&found, &pads)) {
-                pads = found;
-                asserted = 0;
-                for (int i = 0; i < pads.count; i++) {
-                    commons_log_info("BtSniff", "Holding %s out of Bluetooth sniff", pads.addr[i]);
-                }
-            }
-        }
-        if (pads.count > 0 && (asserted == 0 || now - asserted >= REASSERT_MS)) {
+        if (first || now - asserted >= REASSERT_MS) {
             asserted = now;
+            /* Scanned right before the calls, so a pad that was turned off gets none. */
+            refresh_pads(&pads, now, first);
+            first = false;
             for (int i = 0; i < pads.count; i++) {
+                if (now < pads.ready_ms[i]) {
+                    continue;
+                }
                 char payload[64];
                 snprintf(payload, sizeof(payload), "{\"address\":\"%s\"}", pads.addr[i]);
                 if (!HLunaServiceCallSync(URI_STOP_SNIFF, payload, true, NULL) && !failed_logged) {
@@ -136,11 +138,16 @@ static void *keeper_proc(void *arg) {
                 }
             }
         }
-        usleep(pads.count > 0 ? 20000 : 250000);
+        usleep(20000);
     }
+    uint64_t left = now_ms();
+    refresh_pads(&pads, left, false);
     /* Give the links back to the TV's own ~77 ms policy (96-124 slots of 0.625 ms); a bare
      * address is refused with a schema error. */
     for (int i = 0; i < pads.count; i++) {
+        if (left < pads.ready_ms[i]) {
+            continue; /* never taken out of sniff */
+        }
         char payload[160];
         snprintf(payload, sizeof(payload),
                  "{\"address\":\"%s\",\"minInterval\":96,\"maxInterval\":124,\"attempt\":4,\"timeout\":1}",

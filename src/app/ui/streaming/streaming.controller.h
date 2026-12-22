@@ -22,7 +22,7 @@ typedef struct {
     /* Stream menu dock (right edge, over the full-size video) */
     lv_obj_t *dock;
     lv_obj_t *page_main, *page_shortcuts;
-    lv_obj_t *shortcuts_btn, *stats_btn, *settings_btn;
+    lv_obj_t *shortcuts_btn, *stats_btn, *log_btn, *settings_btn;
     lv_obj_t *shortcuts_list;
     lv_group_t *shortcuts_group;
     /* Quick settings page (the dock's Settings row): its own group, like the shortcuts page. */

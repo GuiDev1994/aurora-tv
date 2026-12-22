@@ -16,6 +16,9 @@ void app_input_gamepad_device_added(app_input_t *input, int device_index);
 /** Main loop: deferred DualSense feedback for hotplugged pads and the open retries. */
 void app_input_gamepad_tick(app_input_t *input);
 
+/** The DualSense features were turned on or off: attach or let go of the connected ones. */
+void app_input_dualsense_setting_changed(app_input_t *input);
+
 void app_input_close_gamepad(app_input_t *input, SDL_JoystickID sdl_id);
 
 /**

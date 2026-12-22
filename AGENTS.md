@@ -101,14 +101,16 @@ Cross-cutting mechanics worth knowing before touching anything:
   `false` globally again. The stream also takes no `SDL_SetWindowKeyboardGrab` on webOS (it
   becomes a `zwp_keyboard_shortcuts_inhibitor`); Home/Back/Exit/super come through the
   access-policy hints in `app_init`.
-- **Gamepad hotplug** (`input/input_gamepad.c`): a pad turned on while Aurora runs gets its
-  DualSense extras (own hidraw fd, Bluetooth audio/haptic probe, lightbar) only
-  `GAMEPAD_EXTRAS_DELAY_MS` (2 s) after SDL opens it (`app_input_gamepad_tick`), then is
-  re-announced to the host if a stream already announced it. Writing to a Bluetooth DualSense
-  while SDL is still switching its report mode was the suspect for pads that stopped responding
-  until turned off and Aurora restarted (2026-12, not yet confirmed on the C5). Pads present at
-  start (`app_input_scan_gamepads`) attach at once. A pad that arrives half-formed (no mapping,
-  weak shape, open failed) is retried up to 5 times, 700 ms apart, instead of ignored for good.
+- **Gamepad hotplug** (`input/input_gamepad.c`): Aurora's own DualSense code (hidraw fd, Bluetooth
+  audio/haptic probe, lightbar, triggers) runs only with Gamepad settings → "DualSense features"
+  (`dualsense_audio`) on; off, the pad is SDL's alone. A pad turned on while Aurora runs gets it
+  `GAMEPAD_EXTRAS_DELAY_MS` (2 s) after SDL opens it (`app_input_gamepad_tick`), and is announced
+  to the host only then, once. Pads present at start attach at once. A pad that arrives half-formed
+  is retried 5 times, 700 ms apart. Suspects removed for pads that came back dead until Aurora quit
+  (2026-12, not yet confirmed on the C5): an `SDL_Haptic` opened per connection and never closed,
+  `bt_sniff.c` sending mode commands to a pad still connecting (now 5 s of settling), a trigger
+  report written on disconnect, and `steam_ble.c` polling the Bluetooth service every 3 s (now only
+  with a Valve input node present).
 - **DualSense speaker over Bluetooth** (`platform/webos/dualsense_audio.c`, `writer_bt_main`): one
   0x36 report (512 host frames → one 480-sample Opus frame) every 10.67 ms, while Vibepollo sends
   240-frame blocks every 5 ms. The jitter buffer is the pad's own FIFO (the 10-report pre-fill);
@@ -121,7 +123,10 @@ Cross-cutting mechanics worth knowing before touching anything:
   stats — and the remote's colour keys still hit Quit / Mouse / Disconnect / Keyboard through
   `button_points`. Settings open from it as the same card the launcher uses
   (`settings_open_args_t.overlay`, `controller->embedded`), on `lv_layer_top()`; the dock keeps
-  `overlay_showing` true meanwhile so the host gets no input.
+  `overlay_showing` true meanwhile so the host gets no input. The "On-screen log" row under the
+  cards toggles `util/log_overlay.c`; the log panel lives on `lv_layer_sys()`, leaves the dock's
+  width free while the menu is open, and its close button is the row below Quit in `dock_navigate`.
+  The main page nearly fills the 480 DPX of height: another row means shrinking something.
 - **Stats overlay styles** (`streaming.view.c`, `stats_style` / `stats_position` in `[video]`):
   Detailed panel, Compact bar, or Micro pill (quality dot, FPS, latency, loss only when > 0).
   `streaming_stats_fit` places all three: six spots (corners plus top/bottom centre; the bar
@@ -175,8 +180,9 @@ Cross-cutting mechanics worth knowing before touching anything:
   `keyboard_input_send_shortcut` presses in order and releases in reverse.
 - **Wake-on-LAN** (`launcher/apps.controller.c`, `wake_retry_*`): "Wake" shows the "Waking computer"
   screen at once (spinner, elapsed time, Cancel) and polls the host, one request at a time, until
-  it answers or two minutes pass. `worker_wol` only sends the packets and must not wait. There is
-  no setting for it any more (`wol_keep_retrying` is an ignored key).
+  it answers or two minutes pass. `worker_wol` only sends the packets and must not wait. With Host →
+  "Reconnect automatically after Wake" (`wol_keep_retrying`, on by default) off, the screen still
+  shows, with Retry and Cancel, and nothing polls.
 - **Game grid** (`launcher/apps.controller.c`): `lv_gridview` cannot change its column count
   in place (`clear_rows()` skips the last row and the focused item), and `appitem_view()`
   sizes tiles only once. So when the "Game grid" setting (`launcher_grid_rows`) changes,
@@ -351,8 +357,12 @@ esplayer `Dropped Frames: x of N` count follows input, not decoder output, so it
 even then. ss4s `ndl-webos5` advertises `maxBitrate` 95 Mbps on high-end SoCs, and
 `session_config_init` deliberately skips that cap on webOS.
 
-The resolution list has 3692×2076 ("3.7K") since 2026-12: on the C5 it showed no growing delay
-at 120 fps and a steady ~9 ms decode, where 4K delays and 3712×2088 still grew.
+3692×2076 ("3.7K") was in the resolution list for a while in 2026-12 and was removed: longer use on
+the C5 at 120 fps showed the high delay too. 3584×2016 ("3.6K") is the limit there.
+
+"Periodic decoder refresh (HEVC)" (`idr_refresh_interval_ms`, off by default) hitches by itself: on
+the C5 at 10 s the "Pacing" line after the IDR showed host gaps up to 16.7–21.9 ms and 117–118 fps
+in two of three cases. Check it is off before reading a pacing log.
 
 Experimental → "Frame timing log" (`frame_diag`, `stream/video/session_pacing_diag.c`) is the
 measurement to start from: one line a second with the spacing of the host's frame timestamps,

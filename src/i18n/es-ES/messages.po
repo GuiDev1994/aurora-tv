@@ -1275,8 +1275,8 @@ msgstr "¿Eliminar el atajo «%s»?"
 msgid "Game options"
 msgstr "Opciones del juego"
 
-msgid "DualSense haptics and speaker"
-msgstr "Hápticos y altavoz del DualSense"
+msgid "DualSense features"
+msgstr "Funciones del DualSense"
 
 msgid ""
 "Waveform haptics and controller speaker audio from Vibepollo, for a DualSense "
@@ -1407,3 +1407,15 @@ msgstr "No se ha podido enviar el paquete de encendido. Conéctese una vez con e
 #: src/app/ui/launcher/apps.controller.c
 msgid "The computer did not answer within two minutes. Check that Wake-on-LAN is enabled on it."
 msgstr "El ordenador no ha respondido en dos minutos. Compruebe que Wake-on-LAN está activado en él."
+
+#: src/app/ui/settings/panes/host.pane.c
+msgid "Reconnect automatically after Wake"
+msgstr "Reconectar automáticamente tras encender"
+
+#: src/app/ui/settings/panes/host.pane.c
+msgid "After \"Wake\", keep trying until the computer answers, for up to two minutes."
+msgstr "Tras «Encender», sigue intentándolo hasta que el ordenador responda, durante un máximo de dos minutos."
+
+#: src/app/ui/launcher/apps.controller.c
+msgid "The computer is starting up. This can take a minute. Press \"Retry\" to connect."
+msgstr "El ordenador se está encendiendo. Puede tardar un minuto. Pulse «Reintentar» para conectar."
