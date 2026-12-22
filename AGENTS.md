@@ -107,7 +107,7 @@ Cross-cutting mechanics worth knowing before touching anything:
   `GAMEPAD_EXTRAS_DELAY_MS` (2 s) after SDL opens it (`app_input_gamepad_tick`), and is announced
   to the host only then, once. Pads present at start attach at once. A pad that arrives half-formed
   is retried 5 times, 700 ms apart. Suspects removed for pads that came back dead until Aurora quit
-  (2026-12, not yet confirmed on the C5): an `SDL_Haptic` opened per connection and never closed,
+  (2026-12, confirmed fixed on the C5, not which one it was): an `SDL_Haptic` opened per connection and never closed,
   `bt_sniff.c` sending mode commands to a pad still connecting (now 5 s of settling), a trigger
   report written on disconnect, and `steam_ble.c` polling the Bluetooth service every 3 s (now only
   with a Valve input node present).
