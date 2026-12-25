@@ -185,19 +185,21 @@ void stream_input_handle_cbutton(stream_input_t *input, const SDL_ControllerButt
         return;
     }
 
+    /* Both at once cancel out. */
+    bool crossed = app_configuration->swap_abxy != gamepad->remap.cross_faces;
     int button = 0;
     switch (event->button) {
         case SDL_CONTROLLER_BUTTON_A:
-            button = app_configuration->swap_abxy ? B_FLAG : A_FLAG;
+            button = crossed ? B_FLAG : A_FLAG;
             break;
         case SDL_CONTROLLER_BUTTON_B:
-            button = app_configuration->swap_abxy ? A_FLAG : B_FLAG;
+            button = crossed ? A_FLAG : B_FLAG;
             break;
         case SDL_CONTROLLER_BUTTON_Y:
-            button = app_configuration->swap_abxy ? X_FLAG : Y_FLAG;
+            button = crossed ? X_FLAG : Y_FLAG;
             break;
         case SDL_CONTROLLER_BUTTON_X:
-            button = app_configuration->swap_abxy ? Y_FLAG : X_FLAG;
+            button = crossed ? Y_FLAG : X_FLAG;
             break;
         case SDL_CONTROLLER_BUTTON_DPAD_UP:
             button = UP_FLAG;
@@ -273,7 +275,7 @@ void stream_input_handle_cbutton(stream_input_t *input, const SDL_ControllerButt
             button = TOUCHPAD_FLAG;
             break;
         case SDL_CONTROLLER_BUTTON_MISC1:
-            button = MISC_FLAG;
+            button = gamepad->remap.misc_is_touchpad ? TOUCHPAD_FLAG : MISC_FLAG;
             break;
         case SDL_CONTROLLER_BUTTON_PADDLE1:
             button = PADDLE1_FLAG;
@@ -749,7 +751,10 @@ void stream_input_send_gamepad_arrive(stream_input_t *input, app_gamepad_state_t
     }
     /* Gamepad settings -> "Controller type": the PC gets this type whatever the pad is (an
      * XInput pad as a DualSense picks up PlayStation prompts in games, for one). */
-    switch (app_configuration->gamepad_type) {
+    int gamepad_type = settings_gamepad_type(app_configuration, gamepad->config_id);
+    gamepad->remap = controller_remap(gamepad_type, controller_family_from_type(
+            SDL_GameControllerGetType(gamepad->controller)));
+    switch (gamepad_type) {
         case GAMEPAD_TYPE_XBOX:
             type = LI_CTYPE_XBOX;
             capabilities |= LI_CCAP_ANALOG_TRIGGERS;
@@ -764,7 +769,8 @@ void stream_input_send_gamepad_arrive(stream_input_t *input, app_gamepad_state_t
         default:
             break;
     }
-    commons_log_info("Input", "  announced as type %d", type);
+    commons_log_info("Input", "  announced as type %d%s", type,
+                     gamepad->remap.cross_faces ? ", face buttons by position" : "");
     /* Reported from the hardware rather than the active mode: the pad exists either
      * way, we simply keep its events to ourselves while it is acting as a mouse. */
     if (controller_has_touchpad(gamepad)) {

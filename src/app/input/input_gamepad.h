@@ -37,6 +37,10 @@ short app_input_gamepads_mask(app_input_t *input);
 /** Remembers which controller is in use, from its button presses and stick pushes. */
 void app_input_track_gamepad_use(app_input_t *input, const SDL_Event *event);
 
+/** Picks the type the PC is told, for one controller (its config_id) or, with NULL, for all. During a
+ *  stream, the ones that change are taken away and announced again. */
+void app_input_set_gamepad_type(app_input_t *input, const char *id, int type);
+
 void app_input_gamepad_rumble(app_input_t *input, unsigned short controllerNumber, unsigned short lowFreqMotor,
                               unsigned short highFreqMotor);
 

@@ -1186,3 +1186,19 @@ msgstr "Depois de \"Acordar\", continua tentando até o computador responder, po
 #: src/app/ui/launcher/apps.controller.c
 msgid "The computer is starting up. This can take a minute. Press \"Retry\" to connect."
 msgstr "O computador está ligando. Isso pode levar um minuto. Pressione \"Tentar novamente\" para conectar."
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "Controller"
+msgstr "Controle"
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "Controller type sent to the PC"
+msgstr "Tipo de controle enviado ao PC"
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "All controllers"
+msgstr "Todos os controles"
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "Different"
+msgstr "Diferentes"
