@@ -322,6 +322,13 @@ bool settings_save(app_settings_t *config) {
     }
     ini_write_string(fp, "surround", serialize_audio_config(config->stream.audioConfiguration));
 
+    if (config->gamepad_types_count > 0) {
+        ini_write_section(fp, "gamepad_types");
+        for (int i = 0; i < config->gamepad_types_count; i++) {
+            ini_write_int(fp, config->gamepad_types[i].id, config->gamepad_types[i].type);
+        }
+    }
+
     if (config->custom_shortcuts_count > 0) {
         ini_write_section(fp, "shortcuts");
         for (int i = 0; i < config->custom_shortcuts_count; i++) {
@@ -341,6 +348,43 @@ bool settings_save(app_settings_t *config) {
     }
 
     return fclose(fp) == 0;
+}
+
+int settings_gamepad_type(const app_settings_t *config, const char *id) {
+    for (int i = 0; i < config->gamepad_types_count; i++) {
+        if (strcmp(config->gamepad_types[i].id, id) == 0) {
+            return config->gamepad_types[i].type;
+        }
+    }
+    return config->gamepad_type;
+}
+
+void settings_set_gamepad_type(app_settings_t *config, const char *id, int type) {
+    if (type < 0 || type >= GAMEPAD_TYPE_COUNT) {
+        type = GAMEPAD_TYPE_AUTO;
+    }
+    if (id == NULL) {
+        config->gamepad_type = type;
+        config->gamepad_types_count = 0;
+        return;
+    }
+    if (id[0] == '\0' || strlen(id) >= GAMEPAD_ID_MAX) {
+        return;
+    }
+    for (int i = 0; i < config->gamepad_types_count; i++) {
+        if (strcmp(config->gamepad_types[i].id, id) == 0) {
+            config->gamepad_types[i].type = type;
+            return;
+        }
+    }
+    if (config->gamepad_types_count == GAMEPAD_TYPES_MAX) {
+        memmove(&config->gamepad_types[0], &config->gamepad_types[1],
+                (GAMEPAD_TYPES_MAX - 1) * sizeof(config->gamepad_types[0]));
+        config->gamepad_types_count--;
+    }
+    gamepad_type_entry_t *entry = &config->gamepad_types[config->gamepad_types_count++];
+    snprintf(entry->id, sizeof(entry->id), "%s", id);
+    entry->type = type;
 }
 
 void settings_clear(app_settings_t *config) {
@@ -638,6 +682,10 @@ static int settings_parse(app_settings_t *config, const char *section, const cha
         if (config->keyboard_layout < 0 || config->keyboard_layout >= KEYBOARD_LAYOUT_COUNT) {
             config->keyboard_layout = KEYBOARD_LAYOUT_US;
         }
+    } else if (strcmp(section, "gamepad_types") == 0) {
+        int type = GAMEPAD_TYPE_AUTO;
+        set_int(&type, value);
+        settings_set_gamepad_type(config, name, type);
     } else if (INI_NAME_MATCH("gamepad_type")) {
         set_int(&config->gamepad_type, value);
         if (config->gamepad_type < 0 || config->gamepad_type >= GAMEPAD_TYPE_COUNT) {

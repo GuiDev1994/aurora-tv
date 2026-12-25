@@ -60,6 +60,7 @@ typedef struct {
 typedef enum {
     GT_ROW_TEST,
     GT_ROW_LAYOUT,
+    GT_ROW_PAD,
     GT_ROW_TYPE,
     GT_ROW_SWAP,
     GT_ROW_DEADZONE,
@@ -78,6 +79,9 @@ typedef struct {
     lv_obj_t *rumble_hint, *trigger_hint;
     controller_family_t shown_family;
     int selected;
+    /* Whose type the "type" row changes: a config_id, or empty for all controllers. */
+    char type_pad[GAMEPAD_ID_MAX];
+    short shown_mask;
     /* Every button goes to the test; only holding B (or the remote's Back) leaves it. */
     bool testing;
     lv_obj_t *canvas;
@@ -117,7 +121,7 @@ typedef struct {
             *s_trigger_sent, *s_trigger_unsupported, *s_hint_rumble, *s_hint_trigger, *s_hint_exit,
             *s_swapped, *s_not_swapped, *s_xbox, *s_playstation, *s_wired, *s_unknown, *s_battery_levels[4],
             *s_row_titles[GT_ROW_COUNT], *s_on, *s_off, *s_auto, *s_nintendo, *s_start_test, *s_testing,
-            *s_hint_change, *s_hint_back, *s_hint_stop;
+            *s_hint_change, *s_hint_back, *s_hint_stop, *s_all_pads, *s_mixed;
 } gamepad_tester_t;
 
 static gamepad_tester_t *g_tester = NULL;
@@ -405,10 +409,11 @@ static void gt_update_text(gamepad_tester_t *t) {
     led = SDL_GameControllerHasLED(t->pad);
 #endif
     const char *name = SDL_GameControllerName(t->pad);
+    const app_gamepad_state_t *state = app_input_gamepad_state_by_instance_id(gt_input(), t->pad_id);
     bool swapped = app_configuration != NULL && app_configuration->swap_abxy;
     snprintf(buf, sizeof(buf),
-             "%s\n%s: %s\n%s: %s\n%s: %s, %s\n\n%s: %s\n%s: %s\n%s: %s\n%s: %s\n%s: %s\n%s: %s",
-             name != NULL ? name : "?",
+             "#%d %s\n%s: %s\n%s: %s\n%s: %s, %s\n\n%s: %s\n%s: %s\n%s: %s\n%s: %s\n%s: %s\n%s: %s",
+             state != NULL ? state->gs_id + 1 : 1, name != NULL ? name : "?",
              t->s_model, gt_type_name(t->pad),
              t->s_battery, gt_battery(t),
              t->s_layout, gt_family_name(t), swapped ? t->s_swapped : t->s_not_swapped,
@@ -481,8 +486,9 @@ static void gt_tick(lv_timer_t *timer) {
         memset(t->buttons, 0, sizeof(t->buttons));
         memset(t->axes, 0, sizeof(t->axes));
     }
-    if (t->shown_family != button_hint_family()) {
-        /* Changed by the layout row, or in Auto by picking up another pad. */
+    if (t->shown_family != button_hint_family() || t->shown_mask != app_input_gamepads_mask(gt_input())) {
+        /* Changed by the layout row, in Auto by picking up another pad, or a pad came or went. */
+        t->shown_mask = app_input_gamepads_mask(gt_input());
         t->shown_family = button_hint_family();
         gt_refresh_rows(t);
         gt_refresh_hints(t);
@@ -687,6 +693,74 @@ static int gt_cycle(int value, int count, int step) {
     return ((value + (step ? step : 1)) % count + count) % count;
 }
 
+/* The connected pad the type row is for; NULL for all of them. */
+static const app_gamepad_state_t *gt_type_pad(gamepad_tester_t *t) {
+    app_input_t *input = gt_input();
+    for (int i = 0; t->type_pad[0] != '\0' && i < app_input_get_max_gamepads(input); i++) {
+        const app_gamepad_state_t *state = app_input_gamepad_state_by_index(input, i);
+        if (state != NULL && strcmp(state->config_id, t->type_pad) == 0) {
+            return state;
+        }
+    }
+    t->type_pad[0] = '\0'; /* it was turned off */
+    return NULL;
+}
+
+/* All controllers, then each connected one. */
+static void gt_cycle_type_pad(gamepad_tester_t *t, int step) {
+    app_input_t *input = gt_input();
+    const app_gamepad_state_t *current = gt_type_pad(t);
+    const app_gamepad_state_t *choices[GT_MAX_PADS + 1] = {NULL};
+    int count = 1, selected = 0;
+    for (int i = 0; i < app_input_get_max_gamepads(input) && count <= GT_MAX_PADS; i++) {
+        const app_gamepad_state_t *state = app_input_gamepad_state_by_index(input, i);
+        if (state == NULL) {
+            continue;
+        }
+        if (state == current) {
+            selected = count;
+        }
+        choices[count++] = state;
+    }
+    const app_gamepad_state_t *next = choices[gt_cycle(selected, count, step)];
+    snprintf(t->type_pad, sizeof(t->type_pad), "%s", next != NULL ? next->config_id : "");
+}
+
+/* "#2 Pro Controller", the name cut short to fit the row. */
+static const char *gt_pad_name(const app_gamepad_state_t *state, char *buf, size_t len) {
+    const char *name = SDL_GameControllerName(state->controller);
+    size_t max = 14, n = name != NULL ? strlen(name) : 0;
+    if (n > max) {
+        /* Not in the middle of a UTF-8 character. */
+        for (n = max; n > 0 && ((unsigned char) name[n] & 0xC0) == 0x80; n--) {}
+    }
+    snprintf(buf, len, "#%d %.*s", state->gs_id + 1, (int) n, name != NULL ? name : "");
+    return buf;
+}
+
+static const char *gt_type_value(gamepad_tester_t *t) {
+    app_input_t *input = gt_input();
+    const app_gamepad_state_t *pad = gt_type_pad(t);
+    int type = pad != NULL ? settings_gamepad_type(app_configuration, pad->config_id)
+                           : app_configuration->gamepad_type;
+    for (int i = 0; pad == NULL && i < app_input_get_max_gamepads(input); i++) {
+        const app_gamepad_state_t *state = app_input_gamepad_state_by_index(input, i);
+        if (state != NULL && settings_gamepad_type(app_configuration, state->config_id) != type) {
+            return t->s_mixed;
+        }
+    }
+    switch (type) {
+        case GAMEPAD_TYPE_XBOX:
+            return t->s_xbox;
+        case GAMEPAD_TYPE_PLAYSTATION:
+            return t->s_playstation;
+        case GAMEPAD_TYPE_NINTENDO:
+            return t->s_nintendo;
+        default:
+            return t->s_auto;
+    }
+}
+
 static const char *gt_row_value(gamepad_tester_t *t, int row, char *buf, size_t len) {
     switch (row) {
         case GT_ROW_TEST:
@@ -697,17 +771,12 @@ static const char *gt_row_value(gamepad_tester_t *t, int row, char *buf, size_t 
                 return buf;
             }
             return gt_family_name(t);
+        case GT_ROW_PAD: {
+            const app_gamepad_state_t *pad = gt_type_pad(t);
+            return pad != NULL ? gt_pad_name(pad, buf, len) : t->s_all_pads;
+        }
         case GT_ROW_TYPE:
-            switch (app_configuration->gamepad_type) {
-                case GAMEPAD_TYPE_XBOX:
-                    return t->s_xbox;
-                case GAMEPAD_TYPE_PLAYSTATION:
-                    return t->s_playstation;
-                case GAMEPAD_TYPE_NINTENDO:
-                    return t->s_nintendo;
-                default:
-                    return t->s_auto;
-            }
+            return gt_type_value(t);
         case GT_ROW_SWAP:
             return app_configuration->swap_abxy ? t->s_on : t->s_off;
         case GT_ROW_DEADZONE:
@@ -764,9 +833,16 @@ static void gt_change(gamepad_tester_t *t, int step) {
                                                             CONTROLLER_LAYOUT_COUNT, step);
             button_hint_refresh_all();
             break;
-        case GT_ROW_TYPE:
-            app_configuration->gamepad_type = gt_cycle(app_configuration->gamepad_type, GAMEPAD_TYPE_COUNT, step);
+        case GT_ROW_PAD:
+            gt_cycle_type_pad(t, step);
             break;
+        case GT_ROW_TYPE: {
+            const app_gamepad_state_t *pad = gt_type_pad(t);
+            const char *id = pad != NULL ? pad->config_id : NULL;
+            int type = id != NULL ? settings_gamepad_type(app_configuration, id) : app_configuration->gamepad_type;
+            app_input_set_gamepad_type(gt_input(), id, gt_cycle(type, GAMEPAD_TYPE_COUNT, step));
+            break;
+        }
         case GT_ROW_SWAP:
             app_configuration->swap_abxy = !app_configuration->swap_abxy;
             button_hint_refresh_all();
@@ -825,7 +901,7 @@ static lv_obj_t *gt_row(gamepad_tester_t *t, lv_obj_t *parent, int index, const 
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_hor(row, LV_DPX(12), 0);
-    lv_obj_set_style_pad_ver(row, LV_DPX(7), 0);
+    lv_obj_set_style_pad_ver(row, LV_DPX(4), 0);
     lv_obj_set_style_radius(row, LV_DPX(8), 0);
     lv_obj_set_style_bg_color(row, lv_color_hex(GT_PART), 0);
     lv_obj_set_style_border_color(row, lv_color_hex(GT_LIT), 0);
@@ -916,6 +992,7 @@ static void gt_strings(gamepad_tester_t *t) {
     t->s_title = locstr("Gamepad settings");
     t->s_row_titles[GT_ROW_TEST] = locstr("Button test");
     t->s_row_titles[GT_ROW_LAYOUT] = locstr("Controller layout");
+    t->s_row_titles[GT_ROW_PAD] = locstr("Controller");
     t->s_row_titles[GT_ROW_TYPE] = locstr("Controller type sent to the PC");
     t->s_row_titles[GT_ROW_SWAP] = locstr("Swap ABXY buttons");
     t->s_row_titles[GT_ROW_DEADZONE] = locstr("Analog stick deadzone");
@@ -927,6 +1004,8 @@ static void gt_strings(gamepad_tester_t *t) {
     t->s_off = locstr("Off");
     t->s_auto = locstr("Automatic");
     t->s_nintendo = "Nintendo";
+    t->s_all_pads = locstr("All controllers");
+    t->s_mixed = locstr("Different");
     t->s_start_test = locstr("Test all buttons");
     t->s_testing = locstr("Testing: every button goes to the test. Hold B for a second to stop.");
     t->s_hint_change = locstr("Change");
@@ -1056,6 +1135,7 @@ void gamepad_tester_open(void) {
     t->trigger_hint = gt_label(hints, small, 0xC8CCD4);
     lv_obj_set_width(t->trigger_hint, LV_SIZE_CONTENT);
     t->shown_family = button_hint_family();
+    t->shown_mask = app_input_gamepads_mask(gt_input());
     gt_refresh_hints(t);
     button_hint_bar_add(hints, UI_BUTTON_B, t->s_hint_stop);
     lv_obj_add_flag(hints, LV_OBJ_FLAG_HIDDEN);

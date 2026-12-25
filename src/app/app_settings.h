@@ -61,6 +61,16 @@ enum {
 #define GAMEPAD_TYPE_NINTENDO 3
 #define GAMEPAD_TYPE_COUNT 4
 
+/* Longest controller id (app_gamepad_state_t.config_id), and how many are remembered. */
+#define GAMEPAD_ID_MAX 48
+#define GAMEPAD_TYPES_MAX 16
+
+/** The type picked for one controller, kept in the [gamepad_types] section. */
+typedef struct gamepad_type_entry_t {
+    char id[GAMEPAD_ID_MAX];
+    int type;
+} gamepad_type_entry_t;
+
 /* How picture calibration reaches the stream: the TV's own picture settings (root, or the TV's
  * control API after its one-time prompt), a film drawn over the video, or the TV when it can and
  * the film otherwise. */
@@ -162,6 +172,9 @@ typedef struct app_settings_t {
     int stats_style;
     /** GAMEPAD_TYPE_*: Auto follows the pad SDL sees; the rest force the type sent to the PC. */
     int gamepad_type;
+    /** Controllers with a type of their own; the rest use gamepad_type. Oldest first. */
+    gamepad_type_entry_t gamepad_types[GAMEPAD_TYPES_MAX];
+    int gamepad_types_count;
     /** STATS_POS_*: corner or edge of the screen for the panel, the micro pill and the bar
      * (the bar spans the width, so only top or bottom counts for it). */
     int stats_position;
@@ -250,6 +263,12 @@ int settings_ntsc_refresh_rate_x100_for_fps(int nominal_fps);
 
 /** On webOS, clear client_refresh_rate_x100 when a preset FPS is picked. */
 void settings_apply_ntsc_preset_refresh(app_settings_t *config, int nominal_fps);
+
+/** The type (GAMEPAD_TYPE_*) to announce this controller as: its own, or the one for all. */
+int settings_gamepad_type(const app_settings_t *config, const char *id);
+
+/** Sets one controller's type. A NULL id sets it for all and forgets the individual ones. */
+void settings_set_gamepad_type(app_settings_t *config, const char *id, int type);
 
 void settings_clear(app_settings_t *config);
 

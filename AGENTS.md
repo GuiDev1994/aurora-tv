@@ -147,7 +147,10 @@ Cross-cutting mechanics worth knowing before touching anything:
   tester drawing beside a list (layout, `gamepad_type` "Controller type sent to the PC", ABXY,
   deadzone, battery, DualSense audio). Arrows/A/B drive the list; "Test all buttons" hands every
   button to the test until B is held 1 s or the remote's Back. `gamepad_type` overrides the
-  `LI_CTYPE_*` in `stream_input_send_gamepad_arrive`.
+  `LI_CTYPE_*` in `stream_input_send_gamepad_arrive`; `[gamepad_types]` holds the ones picked for a
+  single pad, by `config_id` (vendor, product and serial, or the GUID). Always change them through
+  `app_input_set_gamepad_type`, which announces the pad again during a stream. A forced type also
+  sets `controller_remap`: hosts take face buttons by position, SDL gives Nintendo ones by label.
 - **pbnjson**: `jdomparser_get_result()` returns its own reference: `j_release()` it as well as
   releasing the parser. Aurora leaked the Bluetooth device list every few seconds without it.
 - **Upstream PRs already covered** (2026-12): moonlight-tv #652 (hide the TV pointer) and #649
