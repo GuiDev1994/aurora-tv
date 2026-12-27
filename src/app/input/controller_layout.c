@@ -38,3 +38,10 @@ controller_family_t controller_family_resolve(int setting, controller_family_t a
 bool controller_labels_crossed(controller_family_t shown, bool connected, controller_family_t active) {
     return shown == CONTROLLER_FAMILY_NINTENDO && connected && active != CONTROLLER_FAMILY_NINTENDO;
 }
+
+controller_remap_t controller_remap(int gamepad_type, controller_family_t actual) {
+    return (controller_remap_t) {
+            .cross_faces = gamepad_type != GAMEPAD_TYPE_AUTO && actual == CONTROLLER_FAMILY_NINTENDO,
+            .misc_is_touchpad = gamepad_type == GAMEPAD_TYPE_PLAYSTATION && actual != CONTROLLER_FAMILY_PLAYSTATION,
+    };
+}

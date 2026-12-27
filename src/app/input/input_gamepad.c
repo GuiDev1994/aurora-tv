@@ -29,6 +29,8 @@ static bool is_same_gamepad(const app_gamepad_state_t *state, SDL_GameController
 
 static void set_last_used_gamepad(app_input_t *input, const app_gamepad_state_t *state);
 
+static void set_config_id(const app_input_t *input, app_gamepad_state_t *state);
+
 /** Past half way, so a drifting or barely touched stick does not count as using the controller. */
 #define GAMEPAD_USE_AXIS_THRESHOLD 16384
 
@@ -37,7 +39,7 @@ static void set_last_used_gamepad(app_input_t *input, const app_gamepad_state_t 
  * sending nothing until it was turned off and Aurora restarted; the pads present at start,
  * long settled, never did. */
 #define GAMEPAD_EXTRAS_DELAY_MS 2000
-/* After the DualSense setting changes; also lets the host finish removing the old pad. */
+/* After the DualSense or controller type setting changes; also lets the host finish removing the old pad. */
 #define GAMEPAD_SETTING_DELAY_MS 1000
 #define GAMEPAD_RETRY_INTERVAL_MS 700
 #define GAMEPAD_RETRY_MAX 5
@@ -262,6 +264,38 @@ void app_input_dualsense_setting_changed(app_input_t *input) {
 #endif
 }
 
+static void gamepad_announce_again(app_input_t *input, app_gamepad_state_t *state) {
+#if TARGET_WEBOS
+    stream_input_t *stream_input = gamepad_stream_input(input);
+    if (stream_input == NULL || !stream_input->started) {
+        return;
+    }
+    /* The tick announces it with the new type, once for a quick run through the choices. */
+    stream_input_send_gamepad_remove(stream_input, state);
+    state->buttons = 0;
+    state->extras_pending = true;
+    state->extras_due = SDL_GetTicks() + GAMEPAD_SETTING_DELAY_MS;
+#else
+    (void) input;
+    (void) state;
+#endif
+}
+
+void app_input_set_gamepad_type(app_input_t *input, const char *id, int type) {
+    int before[SDL_arraysize(input->gamepads)];
+    for (size_t i = 0; i < input->max_num_gamepads; i++) {
+        before[i] = settings_gamepad_type(app_configuration, input->gamepads[i].config_id);
+    }
+    settings_set_gamepad_type(app_configuration, id, type);
+    for (size_t i = 0; i < input->max_num_gamepads; i++) {
+        app_gamepad_state_t *state = &input->gamepads[i];
+        if (state->instance_id != -1 && state->controller != NULL &&
+            settings_gamepad_type(app_configuration, state->config_id) != before[i]) {
+            gamepad_announce_again(input, state);
+        }
+    }
+}
+
 int app_input_scan_gamepads(app_input_t *input) {
     int opened = 0;
     /* A pad that left without a REMOVED event keeps its slot and its place on the host. */
@@ -372,6 +406,39 @@ static void set_last_used_gamepad(app_input_t *input, const app_gamepad_state_t 
     input->last_used_family = controller_family_from_type(SDL_GameControllerGetType(state->controller));
 }
 
+static void set_config_id(const app_input_t *input, app_gamepad_state_t *state) {
+    char base[GAMEPAD_ID_MAX - 4];
+    uint32_t serial = 0;
+#if SDL_VERSION_ATLEAST(2, 0, 14)
+    serial = state->serial_crc;
+#endif
+    if (serial != 0) {
+        SDL_snprintf(base, sizeof(base), "%04x%04x-%08x", SDL_GameControllerGetVendor(state->controller),
+                     SDL_GameControllerGetProduct(state->controller), (unsigned) serial);
+    } else {
+        SDL_JoystickGetGUIDString(state->guid, base, sizeof(base));
+    }
+    /* Two pads of a model that reports no serial: tell them apart by the order they connected. */
+    int nth = 1;
+    bool taken;
+    do {
+        if (nth == 1) {
+            SDL_strlcpy(state->config_id, base, sizeof(state->config_id));
+        } else {
+            SDL_snprintf(state->config_id, sizeof(state->config_id), "%s-%d", base, nth);
+        }
+        taken = false;
+        for (size_t i = 0; i < input->max_num_gamepads; i++) {
+            const app_gamepad_state_t *other = &input->gamepads[i];
+            if (other != state && other->instance_id != -1 && strcmp(other->config_id, state->config_id) == 0) {
+                taken = true;
+                break;
+            }
+        }
+        nth++;
+    } while (taken);
+}
+
 app_gamepad_state_t *app_input_gamepad_state_init(app_input_t *input, SDL_GameController *controller) {
     int index = new_gamepad_state_index(input, controller);
     if (index < 0) {
@@ -407,6 +474,7 @@ app_gamepad_state_t *app_input_gamepad_state_init(app_input_t *input, SDL_GameCo
     const char *serial = SDL_JoystickGetSerial(joystick);
     state->serial_crc = serial != NULL ? SDL_crc32(0, (const void *) serial, strlen(serial)) : 0;
 #endif
+    set_config_id(input, state);
 #if SDL_VERSION_ATLEAST(2, 0, 12)
     SDL_GameControllerSetPlayerIndex(controller, state->gs_id);
 #endif

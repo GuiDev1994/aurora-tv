@@ -28,3 +28,18 @@ controller_family_t controller_family_resolve(int setting, controller_family_t a
  * mode, is reported by position, and with Nintendo icons picked by hand its bottom button says B.
  */
 bool controller_labels_crossed(controller_family_t shown, bool connected, controller_family_t active);
+
+/** How a controller's buttons change on their way to a PC that was told it is of another type. */
+typedef struct controller_remap_t {
+    bool cross_faces;      /**< A <-> B and X <-> Y */
+    bool misc_is_touchpad; /**< Share or Capture presses the touchpad */
+} controller_remap_t;
+
+/**
+ * Keeps every button in its place on a controller whose type is forced (GAMEPAD_TYPE_*).
+ *
+ * The PC takes face buttons by position, but SDL reports Nintendo pads by label (see above), so
+ * those need crossing. A DualSense's touchpad button has no match on other makers' pads; Share or
+ * Capture, which would only mute its microphone, stands in for it. Automatic changes nothing.
+ */
+controller_remap_t controller_remap(int gamepad_type, controller_family_t actual);

@@ -1419,3 +1419,15 @@ msgstr "Tras «Encender», sigue intentándolo hasta que el ordenador responda, 
 #: src/app/ui/launcher/apps.controller.c
 msgid "The computer is starting up. This can take a minute. Press \"Retry\" to connect."
 msgstr "El ordenador se está encendiendo. Puede tardar un minuto. Pulse «Reintentar» para conectar."
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "Controller type sent to the PC"
+msgstr "Tipo de mando enviado al PC"
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "All controllers"
+msgstr "Todos los mandos"
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "Different"
+msgstr "Diferentes"

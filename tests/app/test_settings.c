@@ -121,6 +121,44 @@ void testControllerLayout() {
     TEST_ASSERT_EQUAL_INT(CONTROLLER_LAYOUT_PLAYSTATION, readControllerLayout("controller_glyphs = 1\n"));
 }
 
+void testGamepadTypes() {
+    TEST_ASSERT_EQUAL_INT(GAMEPAD_TYPE_AUTO, settings_gamepad_type(&settings, "057e2009-1234abcd"));
+
+    app_settings_t saved, loaded;
+    settings_initialize(&saved, settings.conf_dir);
+    settings_initialize(&loaded, settings.conf_dir);
+    char *saved_path = saved.ini_path, *loaded_path = loaded.ini_path;
+    saved.ini_path = loaded.ini_path = "settings_gamepad_types_tmp.ini";
+    settings_set_gamepad_type(&saved, NULL, GAMEPAD_TYPE_XBOX);
+    settings_set_gamepad_type(&saved, "057e2009-1234abcd", GAMEPAD_TYPE_PLAYSTATION);
+    settings_set_gamepad_type(&saved, "057e2009-1234abcd-2", GAMEPAD_TYPE_AUTO);
+    TEST_ASSERT_TRUE(settings_save(&saved));
+    TEST_ASSERT_TRUE(settings_read(&loaded));
+    saved.ini_path = saved_path;
+    loaded.ini_path = loaded_path;
+    remove("settings_gamepad_types_tmp.ini");
+    TEST_ASSERT_EQUAL_INT(2, loaded.gamepad_types_count);
+    TEST_ASSERT_EQUAL_INT(GAMEPAD_TYPE_PLAYSTATION, settings_gamepad_type(&loaded, "057e2009-1234abcd"));
+    TEST_ASSERT_EQUAL_INT(GAMEPAD_TYPE_AUTO, settings_gamepad_type(&loaded, "057e2009-1234abcd-2"));
+    TEST_ASSERT_EQUAL_INT(GAMEPAD_TYPE_XBOX, settings_gamepad_type(&loaded, "never seen"));
+
+    /* Full: the oldest makes room. */
+    char id[16];
+    for (int i = 0; i < GAMEPAD_TYPES_MAX; i++) {
+        snprintf(id, sizeof(id), "pad%d", i);
+        settings_set_gamepad_type(&loaded, id, GAMEPAD_TYPE_NINTENDO);
+    }
+    TEST_ASSERT_EQUAL_INT(GAMEPAD_TYPES_MAX, loaded.gamepad_types_count);
+    TEST_ASSERT_EQUAL_INT(GAMEPAD_TYPE_XBOX, settings_gamepad_type(&loaded, "057e2009-1234abcd"));
+    TEST_ASSERT_EQUAL_INT(GAMEPAD_TYPE_NINTENDO, settings_gamepad_type(&loaded, "pad0"));
+
+    settings_set_gamepad_type(&loaded, NULL, 9);
+    TEST_ASSERT_EQUAL_INT(0, loaded.gamepad_types_count);
+    TEST_ASSERT_EQUAL_INT(GAMEPAD_TYPE_AUTO, settings_gamepad_type(&loaded, "pad0"));
+    settings_clear(&saved);
+    settings_clear(&loaded);
+}
+
 void testSyncRefreshRate() {
 #if defined(TARGET_WEBOS)
     /* Presets send integer fps (the NTSC option is gone). */
@@ -297,6 +335,7 @@ int main() {
     RUN_TEST(testControllerTouchpadDefaults);
     RUN_TEST(testControllerTouchpadUnknownMode);
     RUN_TEST(testControllerLayout);
+    RUN_TEST(testGamepadTypes);
     RUN_TEST(testSyncRefreshRate);
     RUN_TEST(testReconcileRefreshRate);
     RUN_TEST(testNtscRefreshRateMapping);

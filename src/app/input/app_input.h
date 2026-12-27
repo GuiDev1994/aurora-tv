@@ -7,6 +7,7 @@
 #include <SDL_version.h>
 #include "config.h"
 #include "gamecontrollerdb_updater.h"
+#include "app_settings.h"
 #include "controller_layout.h"
 
 #include "lvgl.h"
@@ -35,6 +36,10 @@ typedef struct app_gamepad_state_t {
     uint32_t serial_crc;
 #endif
     short gs_id;
+    /** Names this controller in the settings, so its type survives a reconnection. */
+    char config_id[GAMEPAD_ID_MAX];
+    /** Set when it is announced to the PC, along with its type. */
+    controller_remap_t remap;
     char leftTrigger, rightTrigger;
     short leftStickX, leftStickY;
     short rightStickX, rightStickY;

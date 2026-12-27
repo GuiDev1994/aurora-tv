@@ -1267,3 +1267,15 @@ msgstr ""
 #: src/app/ui/launcher/apps.controller.c
 msgid "The computer is starting up. This can take a minute. Press \"Retry\" to connect."
 msgstr ""
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "Controller type sent to the PC"
+msgstr ""
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "All controllers"
+msgstr ""
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "Different"
+msgstr ""
