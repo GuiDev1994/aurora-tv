@@ -6,47 +6,60 @@ Unofficial fork of [Moonlight TV](https://github.com/mariotaku/moonlight-tv) for
 
 ## Highlights
 
-- **AMOLED layout** — pure black background, dark surfaces, violet accent.
-- **3.6K (3584×2016)** recommended on LG C5 (stable quality without native-4K cumulative delay); **4K** when the set handles it.
-- **HDR10 (PQ)** over HEVC Main10 (when supported).
-- Bitrate slider up to **300 Mbps**; above **250 Mbps** there is usually no visible gain and packet loss becomes more likely as the link becomes less stable.
-- **Performance stats overlay**, **full on-screen keyboard**, and **virtual mouse** during streaming.
-- **Redesigned settings** — row-based D-pad navigation, fixed combobox/checkbox remote handling, modal Host/Input/Experimental panes.
-- **On-screen log overlay** (Experimental) — punktfunk-style live log tail; Magic Remote **Yellow** cycles Live → Frozen → Off.
-- **Rooted game mode** (Experimental, rooted TVs) — TV picture/sound and motion/energy pack tuned for streaming; restored on exit.
-- **Select server** popup uses home-screen style app tiles instead of a plain list.
+- **4K 120 HDR in HEVC or AV1** on the LG C5 (other sets depend on their decoder). **3.6K (3584×2016)** is there for games too heavy for the TV's decoder at 4K.
+- **Settings for each game** — its own resolution, frame rate, bitrate and codec; the rest follows the general settings.
+- **Stream menu** on the right edge, over the full-size video: keyboard, mouse, shortcuts, statistics, picture and quick settings, all with a gamepad or the remote.
+- **Performance stats** in three styles — Detailed with a frame pacing graph, Compact bar, or Micro pill — with LG's real decode time and the TV's temperature.
+- **Full on-screen keyboard** (US and ABNT2) and **virtual mouse** during streaming.
+- **Gamepad settings** — live button test, button icons (Xbox, PlayStation, Nintendo), controller type sent to the PC, deadzone and DualSense features.
+- **Picture calibration** while streaming, with a test pattern, on rooted and non-rooted TVs.
+- **Shortcuts** — common Windows shortcuts plus up to 16 of your own.
+- **Wake-on-LAN** that waits for the PC and opens the game list when it answers.
+- **Rooted game mode** (Experimental, rooted TVs) — TV picture and sound tuned for streaming; restored on exit.
 
 ## Screenshots
 
-| Home | Settings |
+| Home | Settings for each game |
 |:---:|:---:|
-| ![Home screen](docs/images/home.png) | ![Basic settings](docs/images/settings.png) |
+| ![Home screen](docs/images/home.jpg) | ![Settings for one game](docs/images/game-settings.jpg) |
 
-| Performance stats | On-screen keyboard |
+| Stream menu | On-screen keyboard |
 |:---:|:---:|
-| ![Performance stats](docs/images/performance-stats.png) | ![On-screen keyboard](docs/images/keyboard.png) |
+| ![Stream menu over a game](docs/images/stream-menu.jpg) | ![On-screen keyboard](docs/images/keyboard.jpg) |
 
-![Streaming with keyboard and stats](docs/images/keyboard-streaming.png)
+| Gamepad settings | Settings |
+|:---:|:---:|
+| ![Gamepad settings and button test](docs/images/gamepad-settings.jpg) | ![Basic settings](docs/images/settings.jpg) |
+
+### Performance stats
+
+| Detailed | Compact | Micro |
+|:---:|:---:|:---:|
+| ![Detailed statistics](docs/images/stats-detailed.jpg) | ![Compact statistics](docs/images/stats-compact.jpg) | ![Micro statistics](docs/images/stats-micro.jpg) |
+
+Pick the style and position in the stream menu → **Settings**, or in Settings → **Host**.
 
 ## Quick start
 
 | Setting | Suggestion |
 |---------|------------|
-| Resolution | **3.6K** (3584×2016) on LG C5; **4K** if your set is stable at native 4K |
+| Resolution | **4K** on LG C5; **3.6K** (3584×2016) if decode time climbs when the camera moves |
 | FPS | 60 or 120 |
-| Codec | HEVC (H.265) |
+| Codec | **AV1** or **HEVC**. If a game is too heavy in AV1, give that game HEVC at 3.6K |
 | Bitrate | Start at **120–180 Mbps**; stay at or below **250 Mbps** for a stable link. Higher values rarely help and can increase packet loss. |
+
+**One game with its own settings:** press **Y** on the game (or hold OK) → **Stream settings**. Left and right change a value, **X** puts it back to Default.
 
 ## Streaming controls
 
-**Open overlay:** Magic Remote **RED** / **EXIT**, or gamepad **LB + RB + Back + Start** (hold, then release).
+**Open the stream menu:** Magic Remote **RED** / **EXIT**, or gamepad **LB + RB + Back + Start** (hold, then release).
 
 | Gesture | Action |
 |---------|--------|
 | **Hold Select/Back 4s** | Toggle pinned performance stats |
 | **Y / Triangle** (virtual mouse on) | Open on-screen keyboard |
 
-Full keyboard: stream overlay, Magic Remote **BLUE**, or gamepad **Y** while virtual mouse is active. With the keyboard open: **Y** = Space, **LT** = abc/`&123`, **LB/RB** = Left/Right. Virtual mouse: stream overlay button (or enable in Settings → Input to start enabled); right stick = cursor, left stick = scroll, LT/RT = mouse buttons.
+Full keyboard: stream menu, Magic Remote **BLUE**, or gamepad **Y** while virtual mouse is active. With the keyboard open: **A** types, **X** deletes, **Y** = Shift, **LB** = Space, **RB** changes the layout (US / ABNT2), **Start** = Enter, **B** closes. Virtual mouse: stream menu (or enable in Settings → Input to start enabled); right stick = cursor, left stick = scroll, LT/RT = mouse buttons.
 
 Details, hotkey layout, and stats field reference: [webOS build guide](docs/BUILD_WEBOS.md).
 
