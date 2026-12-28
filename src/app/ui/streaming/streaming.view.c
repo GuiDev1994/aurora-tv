@@ -1,4 +1,5 @@
 #include "streaming.controller.h"
+#include "pacing_graph.h"
 #include "picture_film.h"
 #include "app.h"
 
@@ -236,7 +237,7 @@ void streaming_stats_create(streaming_controller_t *controller, lv_obj_t *parent
     lv_obj_set_user_data(stats, controller);
 
     if (app_configuration->stats_style == STATS_STYLE_MICRO) {
-        /* Micro: a small pill with the quality dot, FPS and latency. Its buttons show only
+        /* Micro: a small pill with the quality dot, FPS, bitrate and the TV's temperature. Its buttons show only
          * with the menu (hidden while pinned, streaming_stats_fit). */
         lv_obj_set_size(stats, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
         lv_obj_set_flex_flow(stats, LV_FLEX_FLOW_ROW);
@@ -327,6 +328,7 @@ void streaming_stats_create(streaming_controller_t *controller, lv_obj_t *parent
         controller->stats_items.vdec_latency = gfn_kv_row(stats, locstr("Decoder latency"));
         controller->stats_items.cpu_ram = gfn_kv_row(stats, locstr("CPU / RAM"));
         controller->stats_items.audio = gfn_kv_row(stats, locstr("Audio"));
+        controller->stats_items.pacing = pacing_graph_create(stats, gfn_kv_row(stats, locstr("Frame pacing")));
     }
 
     controller->stats = stats;

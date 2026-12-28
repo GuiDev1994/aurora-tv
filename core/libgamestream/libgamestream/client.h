@@ -111,6 +111,9 @@ int gs_pair(GS_CLIENT hnd, PSERVER_DATA server, const char *pin);
 
 int gs_quit_app(GS_CLIENT hnd, PSERVER_DATA server);
 
+/** Asks the host which app is running now, 0 for none, without touching `server`. */
+int gs_get_current_game(GS_CLIENT hnd, const SERVER_DATA *server, int *current_game);
+
 int gs_download_cover(GS_CLIENT hnd, const SERVER_DATA *server, int appId, const char *path);
 
 typedef struct {

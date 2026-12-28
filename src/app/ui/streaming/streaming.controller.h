@@ -48,6 +48,7 @@ typedef struct {
         lv_obj_t *vdec_latency;
         lv_obj_t *cpu_ram;
         lv_obj_t *audio;
+        lv_obj_t *pacing;
     } stats_items;
     lv_obj_t *stats_compact_label;  /* Single-line stats: compact bar or micro pill */
     lv_obj_t *stats_quality_indicator;  /* Colored dot: green/yellow/red by latency */

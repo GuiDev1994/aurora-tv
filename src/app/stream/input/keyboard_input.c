@@ -2,6 +2,7 @@
 
 #include "session_input.h"
 #include "vk.h"
+#include "util/shortcuts.h"
 
 #include <Limelight.h>
 
@@ -125,23 +126,52 @@ static char shortcut_modifier_flag(short vk) {
     }
 }
 
+#define SHORTCUT_HOLD_MS 50
+
+/** The shortcut whose keys are still down. Main thread only. */
+static struct {
+    short keys[SHORTCUT_MAX_KEYS];
+    int count;
+    char held;
+    Uint32 pressed_at;
+} shortcut_down;
+
+static void shortcut_release(stream_input_t *input) {
+    char held = shortcut_down.held;
+    for (int i = shortcut_down.count - 1; i >= 0; i--) {
+        held &= (char) ~shortcut_modifier_flag(shortcut_down.keys[i]);
+        stream_input_send_key_event(input, shortcut_down.keys[i], false, held);
+    }
+    shortcut_down.count = 0;
+    /* Win was pressed on purpose here, so release it even without system key capture. */
+    keyboard_input_force_release_all_modifiers(input, true);
+}
+
 void keyboard_input_send_shortcut(stream_input_t *input, const short *keys, int count) {
     if (!keyboard_input_available(input) || keys == NULL || count <= 0) {
         return;
+    }
+    if (shortcut_down.count > 0) {
+        shortcut_release(input);
+    }
+    if (count > SHORTCUT_MAX_KEYS) {
+        count = SHORTCUT_MAX_KEYS;
     }
     /* Modifiers go down first and come up last, each key carrying the modifiers held at
      * that moment, as a real keyboard would send them. */
     char held = 0;
     for (int i = 0; i < count; i++) {
-        char flag = shortcut_modifier_flag(keys[i]);
         stream_input_send_key_event(input, keys[i], true, held);
-        held |= flag;
+        held |= shortcut_modifier_flag(keys[i]);
+        shortcut_down.keys[i] = keys[i];
     }
-    for (int i = count - 1; i >= 0; i--) {
-        char flag = shortcut_modifier_flag(keys[i]);
-        held &= (char) ~flag;
-        stream_input_send_key_event(input, keys[i], false, held);
+    shortcut_down.count = count;
+    shortcut_down.held = held;
+    shortcut_down.pressed_at = SDL_GetTicks();
+}
+
+void keyboard_input_shortcut_tick(stream_input_t *input) {
+    if (shortcut_down.count > 0 && SDL_GetTicks() - shortcut_down.pressed_at >= SHORTCUT_HOLD_MS) {
+        shortcut_release(input);
     }
-    /* Win was pressed on purpose here, so release it even without system key capture. */
-    keyboard_input_force_release_all_modifiers(input, true);
 }

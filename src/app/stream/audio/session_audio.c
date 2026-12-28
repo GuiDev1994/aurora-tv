@@ -52,9 +52,8 @@ static int aud_init(int audioConfiguration, const POPUS_MULTISTREAM_CONFIGURATIO
                          opusConfig->mapping[0], opusConfig->mapping[1], opusConfig->mapping[2],
                          opusConfig->mapping[3], opusConfig->mapping[4], opusConfig->mapping[5]);
     }
-    /* 5.1 always goes to NDL as Opus: passed through, or re-encoded by the NDL module when
-     * "Re-encode 5.1 audio" is on (SS4S_NDL_OPUS_REENCODE). Client PCM 5.1 was removed: LG's
-     * 6-channel PCM path is not discrete on LG bars. */
+    /* 5.1 always goes to NDL as Opus, passed through. Client PCM 5.1 was removed: LG's 6-channel
+     * PCM path is not discrete on LG bars. */
     if (session->audio_cap.codecs & SS4S_AUDIO_OPUS &&
         SS4S_GetAudioPreferredCodecs(&info) & SS4S_AUDIO_OPUS) {
         codec = SS4S_AUDIO_OPUS;
@@ -203,17 +202,13 @@ AUDIO_RENDERER_CALLBACKS ss4s_aud_callbacks = {
 void session_audio_prepare_callbacks(void) {
 #if TARGET_WEBOS
     /*
-     * Opus passthrough (the default) hands each packet to NDL as is, so it runs on the RTP
+     * Opus passthrough hands each packet to NDL as is, so it runs on the RTP
      * receive thread like upstream moonlight-tv and punktfunk do. Without direct submit Limelight
      * queues audio in a 30-packet (150 ms) LBQ and, when the decoder thread falls behind (it
      * waits on the NDL lock the 4K video feed also holds), flushes the WHOLE queue: a 150 ms cut.
      * Direct submit was turned off in v1.2.3, the first version #108 reports cuts on.
-     *
-     * "Re-encode 5.1 audio" decodes and encodes Opus in the feed; keep that off the receive
-     * thread (#59, #66: a transcode there starved the RTP reader at 4K120).
      */
-    bool transcode = app_configuration != NULL && app_configuration->surround_51_reencode;
-    ss4s_aud_callbacks.capabilities = transcode ? 0 : CAPABILITY_DIRECT_SUBMIT;
-    commons_log_info("Session", "Audio feed on %s", transcode ? "Limelight decoder thread" : "receive thread");
+    ss4s_aud_callbacks.capabilities = CAPABILITY_DIRECT_SUBMIT;
+    commons_log_info("Session", "Audio feed on receive thread");
 #endif
 }

@@ -159,16 +159,10 @@ typedef struct app_settings_t {
      * on arrival). Old render_queue_frames keys are ignored.
      */
     int render_queue_frames;
-    /**
-     * webOS 5.1 (Experimental "Re-encode 5.1 audio"): decode the host's Opus on the client and
-     * re-encode it (CBR, NDL's 4-stream layout) before NDL, instead of passing it through.
-     * Aimed at the C5 passthrough cuts (#80). Off by default: passthrough is the verified path.
-     */
-    bool surround_51_reencode;
     /** Experimental "Frame timing log": one line a second on where frame spacing goes uneven. */
     bool frame_diag;
     bool show_stats_on_start;
-    /** STATS_STYLE_*: full panel, one-line bar, or the micro pill (FPS and latency only). */
+    /** STATS_STYLE_*: full panel, one-line bar, or the micro pill (FPS, decode time and temperature). */
     int stats_style;
     /** GAMEPAD_TYPE_*: Auto follows the pad SDL sees; the rest force the type sent to the PC. */
     int gamepad_type;

@@ -41,6 +41,8 @@ typedef struct {
     lv_obj_t *actions;
 
     lv_obj_t *quit_progress;
+    /** The game to start once the running one has closed. 0: none. */
+    int switch_app_id;
 
     /** Text under the spinner. The strings are translated once per view. */
     lv_obj_t *apploadlabel;
@@ -81,6 +83,14 @@ typedef struct {
 } apps_fragment_arg_t;
 
 extern const lv_fragment_class_t apps_controller_class;
+
+/** The dark card of the game's menus: caption, title and an optional line under it. Returns its content, for
+ *  apps_menu_row(). */
+lv_obj_t *apps_menu_card(const char *caption, const char *title, const char *detail);
+
+/** One row of that card. `icon` may be NULL, and `action` becomes the row's user data. */
+lv_obj_t *apps_menu_row(lv_obj_t *content, const char *icon, const char *label, lv_color_t accent, bool primary,
+                        void *action);
 
 /** Move focus into the game grid. */
 void apps_focus_rail(apps_fragment_t *controller);

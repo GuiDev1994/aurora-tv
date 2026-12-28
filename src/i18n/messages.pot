@@ -1279,3 +1279,67 @@ msgstr ""
 #: src/app/ui/common/gamepad_tester.c
 msgid "Different"
 msgstr ""
+
+#: src/app/stream/session_worker.c
+#, c-format
+msgid "The TV's network adapter (%s) disappeared."
+msgstr ""
+
+#: src/app/stream/session_worker.c
+#, c-format
+msgid "The TV's network adapter (%s) lost its link."
+msgstr ""
+
+#: src/app/stream/session_worker.c
+#, c-format
+msgid "The TV's network adapter (%s) is connected but stopped receiving data."
+msgstr ""
+
+#: src/app/stream/session_worker.c
+msgid "Unplug the adapter from the TV's USB port and plug it in again."
+msgstr ""
+
+#: src/app/ui/streaming/streaming.view.c
+msgid "Frame pacing"
+msgstr ""
+
+#: src/app/ui/launcher/apps.controller.c
+msgid "Switch games?"
+msgstr ""
+
+#: src/app/ui/launcher/apps.controller.c
+msgid "Switch"
+msgstr ""
+
+#: src/app/ui/launcher/apps.controller.c
+msgid "Another game"
+msgstr ""
+
+#: src/app/ui/launcher/apps.controller.c
+#, c-format
+msgid "%s is running on the PC. It will be closed to start %s, and unsaved progress will be lost."
+msgstr ""
+
+#: src/app/ui/settings/panes/host.pane.c
+msgid "Micro shows only FPS, decode time and temperature in a small tag."
+msgstr ""
+
+#: src/app/ui/launcher/apps.controller.c
+msgid "Stream settings"
+msgstr ""
+
+#: src/app/ui/launcher/game_settings.dialog.c
+msgid "Stream settings for this game"
+msgstr ""
+
+#: src/app/ui/launcher/game_settings.dialog.c
+msgid "Codec"
+msgstr ""
+
+#: src/app/ui/launcher/game_settings.dialog.c
+msgid "Use the general settings"
+msgstr ""
+
+#: src/app/ui/launcher/game_settings.dialog.c
+msgid "Used the next time you start or resume this game. Left and right change a value."
+msgstr ""

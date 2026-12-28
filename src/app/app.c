@@ -28,8 +28,10 @@
 #include "app_session.h"
 #include "stream/embed_wrapper.h"
 #include "profile/profile_manager.h"
+#include "profile/game_settings.h"
 #include "util/log_overlay.h"
 #include "input/input_gamepad.h"
+#include "stream/input/keyboard_input.h"
 
 #if TARGET_WEBOS
 #include "platform/webos/steam_ble.h"
@@ -61,6 +63,7 @@ int app_init(app_t *app, app_settings_loader *settings_loader, int argc, char *a
     commons_log_info("APP", "Start Aurora. Version %s", APP_VERSION);
     settings_loader(&app->settings);
     profile_manager_init(app->settings.conf_dir, &app->settings);
+    game_settings_init(app->settings.conf_dir);
     app->main_thread_id = SDL_ThreadID();
     app->running = true;
     app->focused = false;
@@ -389,6 +392,7 @@ void app_process_events(app_t *app) {
     app_input_gamepad_tick(&app->input);
     if (app->session != NULL) {
         session_update_touchpad_tap_hold(app->session);
+        keyboard_input_shortcut_tick(session_get_input(app->session));
         app_input_gamepad_haptics_tick(&app->input);
     }
 }

@@ -9,6 +9,8 @@
 #include "ui/streaming/streaming.controller.h"
 
 #include "coverloader.h"
+#include "game_settings.dialog.h"
+#include "profile/game_settings.h"
 #include "backend/apploader/apploader.h"
 #include <errors.h>
 #include <assert.h>
@@ -56,11 +58,17 @@ static void item_longpress_cb(lv_event_t *event);
 
 static void launcher_launch_game(apps_fragment_t *controller, const apploader_item_t *app);
 
+static void launcher_start_game(apps_fragment_t *controller, const apploader_item_t *app);
+
+static void switch_dialog_cb(lv_event_t *event);
+
 static void launcher_toggle_fav(apps_fragment_t *controller, const apploader_item_t *app);
 
 static void launcher_toggle_hidden(apps_fragment_t *controller, const apploader_item_t *app);
 
 static void launcher_quit_game(apps_fragment_t *controller);
+
+static void launcher_game_settings(apps_fragment_t *controller, const apploader_item_t *app);
 
 static void applist_focus_enter(lv_event_t *event);
 
@@ -792,7 +800,7 @@ static void appload_loaded(apploader_list_t *apps, void *userdata) {
             }
         }
         if (app != NULL) {
-            launcher_launch_game(fragment, app);
+            launcher_start_game(fragment, app);
         }
     }
 }
@@ -840,15 +848,13 @@ static void item_click_cb(lv_event_t *event) {
     }
     appitem_viewholder_t *holder = (appitem_viewholder_t *) lv_obj_get_user_data(target);
     int current_app = pcmanager_server_current_app(pcmanager, &controller->uuid);
-    if (current_app != 0) {
-        if (holder->app_id == current_app) {
-            open_context_menu(controller, holder);
-        }
+    if (holder->app_id == current_app) {
+        open_context_menu(controller, holder);
         return;
     }
     const apploader_item_t *item = apploader_list_item_by_id(controller->apploader_apps, holder->app_id);
     assert(item != NULL);
-    launcher_launch_game(holder->controller, item);
+    launcher_start_game(holder->controller, item);
 }
 
 static void item_longpress_cb(lv_event_t *event) {
@@ -860,6 +866,38 @@ static void item_longpress_cb(lv_event_t *event) {
     }
     lv_event_send(target, LV_EVENT_RELEASED, lv_event_get_indev(event));
     open_context_menu(controller, (appitem_viewholder_t *) lv_obj_get_user_data(target));
+}
+
+/** Starts a game, or first asks to quit the other one the host is running: it takes one at a time. */
+static void launcher_start_game(apps_fragment_t *controller, const apploader_item_t *app) {
+    int current_app = pcmanager_server_current_app(pcmanager, &controller->uuid);
+    if (current_app == 0 || current_app == app->base.id) {
+        launcher_launch_game(controller, app);
+        return;
+    }
+    const apploader_item_t *running = apploader_list_item_by_id(controller->apploader_apps, current_app);
+    static const char *btn_texts[] = {translatable("Cancel"), translatable("Switch"), ""};
+    lv_obj_t *dialog = lv_msgbox_create_i18n(NULL, locstr("Switch games?"), "text", btn_texts, false);
+    lv_label_set_text_fmt(lv_msgbox_get_text(dialog),
+                          locstr("%s is running on the PC. It will be closed to start %s, and unsaved progress "
+                                 "will be lost."),
+                          running != NULL ? running->base.name : locstr("Another game"), app->base.name);
+    /* The list may be reloaded while the dialog is open, so keep the ID and not the item. */
+    lv_obj_add_event_cb(dialog, switch_dialog_cb, LV_EVENT_VALUE_CHANGED, (void *) (intptr_t) app->base.id);
+    lv_obj_center(dialog);
+}
+
+static void switch_dialog_cb(lv_event_t *event) {
+    lv_obj_t *dialog = lv_event_get_current_target(event);
+    const bool confirmed = lv_msgbox_get_active_btn(dialog) == 1;
+    const int app_id = (int) (intptr_t) lv_event_get_user_data(event);
+    lv_msgbox_close_async(dialog);
+    apps_fragment_t *controller = current_instance;
+    if (!confirmed || controller == NULL) {
+        return;
+    }
+    controller->switch_app_id = app_id;
+    launcher_quit_game(controller);
 }
 
 static void launcher_launch_game(apps_fragment_t *controller, const apploader_item_t *app) {
@@ -888,7 +926,10 @@ static void launcher_toggle_hidden(apps_fragment_t *controller, const apploader_
 
 static void launcher_quit_game(apps_fragment_t *controller) {
     controller->quit_progress = progress_dialog_create(locstr("Quitting game..."));
-    pcmanager_quitapp(pcmanager, &controller->uuid, quitgame_cb, NULL);
+    if (!pcmanager_quitapp(pcmanager, &controller->uuid, quitgame_cb, NULL)) {
+        /* It closed by itself meanwhile. */
+        quitgame_cb(GS_OK, NULL, &controller->uuid, NULL);
+    }
 }
 
 static int adapter_item_count(lv_obj_t *grid, void *data) {
@@ -953,7 +994,14 @@ static void quitgame_cb(int result, const char *error, const uuidstr_t *uuid, vo
         controller->quit_progress = NULL;
     }
     lv_gridview_rebind(controller->applist);
+    const int switch_app_id = controller->switch_app_id;
+    controller->switch_app_id = 0;
     if (result == GS_OK) {
+        const apploader_item_t *next = switch_app_id != 0 && controller->apploader_apps != NULL
+                                       ? apploader_list_item_by_id(controller->apploader_apps, switch_app_id) : NULL;
+        if (next != NULL) {
+            launcher_launch_game(controller, next);
+        }
         return;
     }
     static const char *btn_texts[] = {translatable("OK"), ""};
@@ -1078,12 +1126,12 @@ static void wake_poll_cb(int result, const char *error, const uuidstr_t *uuid, v
 }
 
 /* One row of the game options card: icon, label, and an accent colour for the main action. */
-static lv_obj_t *context_menu_row(lv_obj_t *content, const char *icon, const char *label, lv_color_t accent,
-                                  bool primary, void *action) {
+lv_obj_t *apps_menu_row(lv_obj_t *content, const char *icon, const char *label, lv_color_t accent, bool primary,
+                        void *action) {
     lv_obj_t *row = lv_btn_create(content);
     lv_obj_add_flag(row, LV_OBJ_FLAG_EVENT_BUBBLE);
     lv_obj_set_user_data(row, action);
-    lv_obj_set_size(row, LV_PCT(100), LV_DPX(52));
+    lv_obj_set_size(row, LV_PCT(100), LV_DPX(42));
     lv_obj_set_style_radius(row, LV_DPX(12), 0);
     lv_obj_set_style_pad_hor(row, LV_DPX(16), 0);
     lv_obj_set_style_pad_gap(row, LV_DPX(14), 0);
@@ -1103,10 +1151,12 @@ static lv_obj_t *context_menu_row(lv_obj_t *content, const char *icon, const cha
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
-    lv_obj_t *icon_label = lv_label_create(row);
-    lv_obj_set_style_text_font(icon_label, lv_theme_moonlight_get_iconfont_normal(row), 0);
-    lv_obj_set_style_text_color(icon_label, primary ? lv_color_white() : accent, 0);
-    lv_label_set_text_static(icon_label, icon);
+    if (icon != NULL) {
+        lv_obj_t *icon_label = lv_label_create(row);
+        lv_obj_set_style_text_font(icon_label, lv_theme_moonlight_get_iconfont_normal(row), 0);
+        lv_obj_set_style_text_color(icon_label, primary ? lv_color_white() : accent, 0);
+        lv_label_set_text_static(icon_label, icon);
+    }
 
     lv_obj_t *text = lv_label_create(row);
     lv_obj_set_flex_grow(text, 1);
@@ -1116,16 +1166,13 @@ static lv_obj_t *context_menu_row(lv_obj_t *content, const char *icon, const cha
     return row;
 }
 
-static void open_context_menu(apps_fragment_t *fragment, appitem_viewholder_t *holder) {
-    const apploader_item_t *app = apploader_list_item_by_id(fragment->apploader_apps, holder->app_id);
-    assert(app != NULL);
+lv_obj_t *apps_menu_card(const char *caption_text, const char *title_text, const char *detail_text) {
     lv_obj_t *msgbox = lv_msgbox_create(NULL, NULL, NULL, NULL, false);
-    lv_obj_set_user_data(msgbox, (void *) holder);
     /* A roomier card than the theme's default dialog, so the rows breathe. */
     lv_obj_set_style_max_width(msgbox, LV_PCT(90), 0);
     lv_obj_set_width(msgbox, LV_DPX(420));
     lv_obj_set_style_radius(msgbox, LV_DPX(20), 0);
-    lv_obj_set_style_pad_all(msgbox, LV_DPX(22), 0);
+    lv_obj_set_style_pad_all(msgbox, LV_DPX(18), 0);
     lv_obj_set_style_bg_color(msgbox, lv_color_hex(0x12151B), 0);
     lv_obj_set_style_border_color(msgbox, lv_color_hex(0x2A2E37), 0);
 
@@ -1133,11 +1180,8 @@ static void open_context_menu(apps_fragment_t *fragment, appitem_viewholder_t *h
     lv_obj_add_flag(content, LV_OBJ_FLAG_EVENT_BUBBLE);
     lv_obj_set_width(content, LV_PCT(100));
     lv_obj_set_flex_flow(content, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_gap(content, LV_DPX(10), 0);
+    lv_obj_set_style_pad_gap(content, LV_DPX(7), 0);
     lv_obj_set_style_pad_all(content, 0, 0);
-
-    lv_obj_add_event_cb(content, context_menu_cancel_cb, LV_EVENT_CANCEL, fragment);
-    lv_obj_add_event_cb(content, context_menu_click_cb, LV_EVENT_SHORT_CLICKED, fragment);
 
     /* Header: small caption over the game's name. Not clickable, so it stays out of the
      * click handler's direct-child check and out of focus. */
@@ -1150,32 +1194,54 @@ static void open_context_menu(apps_fragment_t *fragment, appitem_viewholder_t *h
     lv_obj_t *caption = lv_label_create(header);
     lv_obj_set_style_text_font(caption, lv_theme_get_font_small(header), 0);
     lv_obj_set_style_text_color(caption, lv_color_hex(0x9CA3AF), 0);
-    lv_label_set_text(caption, locstr("Game options"));
+    lv_label_set_text(caption, caption_text);
     lv_obj_t *title = lv_label_create(header);
     lv_obj_set_width(title, LV_PCT(100));
     lv_obj_set_style_text_font(title, lv_theme_get_font_large(header), 0);
     lv_obj_set_style_text_color(title, lv_color_white(), 0);
     lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
-    lv_label_set_text(title, app->base.name);
+    lv_label_set_text(title, title_text);
+    if (detail_text != NULL && detail_text[0] != '\0') {
+        lv_obj_t *detail = lv_label_create(header);
+        lv_obj_set_width(detail, LV_PCT(100));
+        lv_obj_set_style_text_font(detail, lv_theme_get_font_small(header), 0);
+        lv_obj_set_style_text_color(detail, lv_color_hex(0x60A5FA), 0);
+        lv_label_set_long_mode(detail, LV_LABEL_LONG_DOT);
+        lv_label_set_text(detail, detail_text);
+    }
+    return content;
+}
+
+static void open_context_menu(apps_fragment_t *fragment, appitem_viewholder_t *holder) {
+    const apploader_item_t *app = apploader_list_item_by_id(fragment->apploader_apps, holder->app_id);
+    assert(app != NULL);
+    const game_settings_t game = game_settings_get((const char *) &fragment->uuid, app->base.id);
+    char summary[96];
+    game_settings_summary(&game, summary, sizeof(summary));
+    lv_obj_t *content = apps_menu_card(locstr("Game options"), app->base.name, summary);
+    lv_obj_t *msgbox = lv_obj_get_parent(content);
+    lv_obj_set_user_data(msgbox, (void *) holder);
+    lv_obj_add_event_cb(content, context_menu_cancel_cb, LV_EVENT_CANCEL, fragment);
+    lv_obj_add_event_cb(content, context_menu_click_cb, LV_EVENT_SHORT_CLICKED, fragment);
 
     int currentId = pcmanager_server_current_app(pcmanager, &fragment->uuid);
-    if (!currentId || currentId == app->base.id) {
-        context_menu_row(content, MAT_SYMBOL_PLAY_ARROW,
-                         currentId == app->base.id ? locstr("Resume streaming") : locstr("Start streaming"),
-                         lv_color_hex(0x2563EB), true, launcher_launch_game);
-    }
+    apps_menu_row(content, MAT_SYMBOL_PLAY_ARROW,
+                  currentId == app->base.id ? locstr("Resume streaming") : locstr("Start streaming"),
+                  lv_color_hex(0x2563EB), true, launcher_start_game);
     if (currentId) {
-        context_menu_row(content, MAT_SYMBOL_STOP, locstr("Stop streaming"), lv_color_hex(0xE8403A), false,
-                         launcher_quit_game);
+        apps_menu_row(content, MAT_SYMBOL_STOP, locstr("Stop streaming"), lv_color_hex(0xE8403A), false,
+                      launcher_quit_game);
     }
-    context_menu_row(content, app->fav ? MAT_SYMBOL_STAR : MAT_SYMBOL_STAR_BORDER,
-                     app->fav ? locstr("Unstar") : locstr("Star"), lv_color_hex(0xF2C318), false,
-                     launcher_toggle_fav);
-    context_menu_row(content, app->hidden ? MAT_SYMBOL_VISIBILITY : MAT_SYMBOL_VISIBILITY_OFF,
-                     app->hidden ? locstr("Unhide") : locstr("Hide"), lv_color_hex(0x9CA3AF), false,
-                     launcher_toggle_hidden);
-    context_menu_row(content, MAT_SYMBOL_INFO, locstr("Info"), lv_color_hex(0x3A8BF0), false, app_detail_dialog);
-    context_menu_row(content, MAT_SYMBOL_CLOSE, locstr("Cancel"), lv_color_hex(0x9CA3AF), false, NULL);
+    apps_menu_row(content, MAT_SYMBOL_TUNE, locstr("Stream settings"), lv_color_hex(0x22C55E), false,
+                  launcher_game_settings);
+    apps_menu_row(content, app->fav ? MAT_SYMBOL_STAR : MAT_SYMBOL_STAR_BORDER,
+                  app->fav ? locstr("Unstar") : locstr("Star"), lv_color_hex(0xF2C318), false,
+                  launcher_toggle_fav);
+    apps_menu_row(content, app->hidden ? MAT_SYMBOL_VISIBILITY : MAT_SYMBOL_VISIBILITY_OFF,
+                  app->hidden ? locstr("Unhide") : locstr("Hide"), lv_color_hex(0x9CA3AF), false,
+                  launcher_toggle_hidden);
+    apps_menu_row(content, MAT_SYMBOL_INFO, locstr("Info"), lv_color_hex(0x3A8BF0), false, app_detail_dialog);
+    apps_menu_row(content, MAT_SYMBOL_CLOSE, locstr("Cancel"), lv_color_hex(0x9CA3AF), false, NULL);
 
     lv_obj_t *hints = button_hint_bar_create(content);
     lv_obj_set_style_pad_top(hints, LV_DPX(4), 0);
@@ -1202,16 +1268,22 @@ static void context_menu_click_cb(lv_event_t *e) {
     assert(app != NULL);
     if (lv_obj_get_user_data(target) == launcher_quit_game) {
         launcher_quit_game(self);
-    } else if (lv_obj_get_user_data(target) == launcher_launch_game) {
-        launcher_launch_game(self, app);
+    } else if (lv_obj_get_user_data(target) == launcher_start_game) {
+        launcher_start_game(self, app);
     } else if (lv_obj_get_user_data(target) == launcher_toggle_fav) {
         launcher_toggle_fav(self, app);
     } else if (lv_obj_get_user_data(target) == launcher_toggle_hidden) {
         launcher_toggle_hidden(self, app);
+    } else if (lv_obj_get_user_data(target) == launcher_game_settings) {
+        launcher_game_settings(self, app);
     } else if (lv_obj_get_user_data(target) == app_detail_dialog) {
         app_detail_dialog(self, app);
     }
     lv_msgbox_close_async(mbox);
+}
+
+static void launcher_game_settings(apps_fragment_t *controller, const apploader_item_t *app) {
+    game_settings_dialog_open(controller->global, &controller->uuid, app->base.id, app->base.name);
 }
 
 static void app_detail_dialog(apps_fragment_t *fragment, const apploader_item_t *app) {

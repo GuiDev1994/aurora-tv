@@ -118,6 +118,13 @@ bool pcmanager_pair(pcmanager_t *manager, const uuidstr_t *uuid, char *pin, pcma
 bool pcmanager_quitapp(pcmanager_t *manager, const uuidstr_t *uuid, pcmanager_callback_t callback, void *userdata);
 
 /**
+ * Quit the application running on the host and make sure it closed: asks the host afterwards, and tries once
+ * more if it is still there. Takes seconds, so never on the main thread.
+ * @return GS_OK once the host has closed it
+ */
+int pcmanager_quit_host_app(GS_CLIENT client, PSERVER_DATA server);
+
+/**
  * Time a download from a host that offers Rubylight's bandwidth test (bandwidthProbeVersion)
  * @param probe filled before the callback runs; must stay valid until then
  * @return false when the host does not offer it

@@ -1431,3 +1431,67 @@ msgstr "Todos los mandos"
 #: src/app/ui/common/gamepad_tester.c
 msgid "Different"
 msgstr "Diferentes"
+
+#: src/app/stream/session_worker.c
+#, c-format
+msgid "The TV's network adapter (%s) disappeared."
+msgstr "El adaptador de red del televisor (%s) ha desaparecido."
+
+#: src/app/stream/session_worker.c
+#, c-format
+msgid "The TV's network adapter (%s) lost its link."
+msgstr "El adaptador de red del televisor (%s) ha perdido la conexión con el cable."
+
+#: src/app/stream/session_worker.c
+#, c-format
+msgid "The TV's network adapter (%s) is connected but stopped receiving data."
+msgstr "El adaptador de red del televisor (%s) está conectado, pero ha dejado de recibir datos."
+
+#: src/app/stream/session_worker.c
+msgid "Unplug the adapter from the TV's USB port and plug it in again."
+msgstr "Desconecte el adaptador del puerto USB del televisor y vuelva a conectarlo."
+
+#: src/app/ui/streaming/streaming.view.c
+msgid "Frame pacing"
+msgstr "Ritmo de fotogramas"
+
+#: src/app/ui/launcher/apps.controller.c
+msgid "Switch games?"
+msgstr "¿Cambiar de juego?"
+
+#: src/app/ui/launcher/apps.controller.c
+msgid "Switch"
+msgstr "Cambiar"
+
+#: src/app/ui/launcher/apps.controller.c
+msgid "Another game"
+msgstr "Otro juego"
+
+#: src/app/ui/launcher/apps.controller.c
+#, c-format
+msgid "%s is running on the PC. It will be closed to start %s, and unsaved progress will be lost."
+msgstr "%s se está ejecutando en el ordenador. Se cerrará para iniciar %s y se perderá el progreso no guardado."
+
+#: src/app/ui/settings/panes/host.pane.c
+msgid "Micro shows only FPS, decode time and temperature in a small tag."
+msgstr "Micro muestra solo FPS, tiempo de decodificación y temperatura en una etiqueta pequeña."
+
+#: src/app/ui/launcher/apps.controller.c
+msgid "Stream settings"
+msgstr "Ajustes de transmisión"
+
+#: src/app/ui/launcher/game_settings.dialog.c
+msgid "Stream settings for this game"
+msgstr "Ajustes de transmisión de este juego"
+
+#: src/app/ui/launcher/game_settings.dialog.c
+msgid "Codec"
+msgstr "Códec"
+
+#: src/app/ui/launcher/game_settings.dialog.c
+msgid "Use the general settings"
+msgstr "Usar los ajustes generales"
+
+#: src/app/ui/launcher/game_settings.dialog.c
+msgid "Used the next time you start or resume this game. Left and right change a value."
+msgstr "Se aplica la próxima vez que inicie o reanude este juego. Izquierda y derecha cambian el valor."

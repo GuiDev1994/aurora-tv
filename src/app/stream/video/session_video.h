@@ -12,5 +12,5 @@ extern DECODER_RENDERER_CALLBACKS ss4s_dec_callbacks;
 void vdec_stats_snapshot(struct VIDEO_STATS *out);
 
 /** Call before LiStartConnection. Sets decoder capabilities from settings (RFI; optional slices). */
-void session_video_prepare_stream(void);
+void session_video_prepare_stream(const STREAM_CONFIGURATION *stream);
 

@@ -138,3 +138,6 @@ void streaming_error(session_t *session, int code, const char *fmt, ...);
  * is NULL or empty. A stream that ended without an error yet becomes STREAMING_ERROR_HOST_ENDED.
  */
 void streaming_error_add_host_reason(session_t *session, const char *reason);
+
+/** Adds a line, already translated, to the stream's error message, so that a dialog shows it. */
+void streaming_error_add_line(session_t *session, const char *line);

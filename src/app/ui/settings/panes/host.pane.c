@@ -51,7 +51,7 @@ static lv_obj_t *create_obj(lv_fragment_t *self, lv_obj_t *container) {
                                                  &app_configuration->stats_style, NULL);
     pref_style_inline_control(style_dropdown);
     pref_row_bind_control(style_row, style_dropdown);
-    pref_desc_label(view, locstr("Micro shows only FPS and latency in a small corner tag."), false);
+    pref_desc_label(view, locstr("Micro shows only FPS, decode time and temperature in a small tag."), false);
 
     lv_obj_t *position_row = pref_focus_row(view, locstr("Statistics position"));
     lv_obj_t *position_dropdown = pref_dropdown_int(position_row, position_entries, STATS_POS_COUNT,

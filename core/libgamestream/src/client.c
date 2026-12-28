@@ -277,7 +277,7 @@ int gs_pair(GS_CLIENT hnd, PSERVER_DATA server, const char *pin) {
 
     free(result);
     result = NULL;
-    if ((ret = xml_status(data->memory, data->size) != GS_OK)) {
+    if ((ret = xml_status(data->memory, data->size)) != GS_OK) {
         goto cleanup;
     }
     if ((ret = xml_search(data->memory, data->size, "paired", &result)) != GS_OK) {
@@ -339,7 +339,7 @@ int gs_pair(GS_CLIENT hnd, PSERVER_DATA server, const char *pin) {
 
     free(result);
     result = NULL;
-    if ((ret = xml_status(data->memory, data->size) != GS_OK)) {
+    if ((ret = xml_status(data->memory, data->size)) != GS_OK) {
         goto cleanup;
     }
     if ((ret = xml_search(data->memory, data->size, "paired", &result)) != GS_OK) {
@@ -409,7 +409,7 @@ int gs_pair(GS_CLIENT hnd, PSERVER_DATA server, const char *pin) {
 
     free(result);
     result = NULL;
-    if ((ret = xml_status(data->memory, data->size) != GS_OK)) {
+    if ((ret = xml_status(data->memory, data->size)) != GS_OK) {
         goto cleanup;
     }
     if ((ret = xml_search(data->memory, data->size, "paired", &result)) != GS_OK) {
@@ -430,7 +430,7 @@ int gs_pair(GS_CLIENT hnd, PSERVER_DATA server, const char *pin) {
 
     free(result);
     result = NULL;
-    if ((ret = xml_status(data->memory, data->size) != GS_OK)) {
+    if ((ret = xml_status(data->memory, data->size)) != GS_OK) {
         goto cleanup;
     }
     if ((ret = xml_search(data->memory, data->size, "paired", &result)) != GS_OK) {
@@ -700,7 +700,7 @@ int gs_start_app(GS_CLIENT hnd, PSERVER_DATA server, STREAM_CONFIGURATION *confi
     }
     server->currentGame = appId;
 
-    if ((ret = xml_status(data->memory, data->size) != GS_OK)) {
+    if ((ret = xml_status(data->memory, data->size)) != GS_OK) {
         if (data->memory != NULL && data->size > 0) {
             size_t snippet_len = data->size < 512 ? data->size : 512;
             commons_log_error("GameStream", "Launch failed, XML response (first %zu bytes): %.*s", snippet_len,
@@ -750,7 +750,7 @@ int gs_quit_app(GS_CLIENT hnd, PSERVER_DATA server) {
         goto cleanup;
     }
 
-    if ((ret = xml_status(data->memory, data->size) != GS_OK)) {
+    if ((ret = xml_status(data->memory, data->size)) != GS_OK) {
         goto cleanup;
     }
     if ((ret = xml_search(data->memory, data->size, "cancel", &result)) != GS_OK) {
@@ -771,6 +771,38 @@ int gs_quit_app(GS_CLIENT hnd, PSERVER_DATA server) {
         free(result);
     }
 
+    http_data_free(data);
+    return ret;
+}
+
+int gs_get_current_game(GS_CLIENT hnd, const SERVER_DATA *server, int *current_game) {
+    int ret = GS_OK;
+    char url[4096];
+    char *game = NULL;
+    char *state = NULL;
+    HTTP_DATA *data = http_data_alloc();
+    if (data == NULL) {
+        return gs_set_error(GS_OUT_OF_MEMORY, "Out of memory");
+    }
+
+    construct_url(hnd, url, sizeof(url), true, server->serverInfo.address, server_port(server, true), "serverinfo",
+                  NULL);
+    if ((ret = http_request(hnd->http, url, data)) != GS_OK ||
+        (ret = xml_status(data->memory, data->size)) != GS_OK ||
+        (ret = xml_search(data->memory, data->size, "currentgame", &game)) != GS_OK ||
+        (ret = xml_search(data->memory, data->size, "state", &state)) != GS_OK) {
+        goto cleanup;
+    }
+    if (game == NULL || game[0] == '\0' || state == NULL || state[0] == '\0') {
+        ret = gs_set_error(GS_INVALID, "The host did not say which app is running");
+        goto cleanup;
+    }
+    /* As load_server_status does: some hosts keep the last app here after it has closed. */
+    *current_game = strstr(state, "_SERVER_BUSY") != NULL ? (int) strtol(game, NULL, 0) : 0;
+
+    cleanup:
+    free(game);
+    free(state);
     http_data_free(data);
     return ret;
 }
@@ -1221,6 +1253,10 @@ int gs_set_bitrate(GS_CLIENT hnd, const SERVER_DATA *server, int bitrate_kbps) {
     snprintf(args, sizeof(args), "bitrate=%d", bitrate_kbps);
     construct_url(hnd, url, sizeof(url), true, server->serverInfo.address, server_port(server, true), "bitrate", args);
     int ret = http_request(hnd->http, url, data);
+    /* Vibepollo answers HTTP 200 and says no in the body. A body that is not XML says nothing. */
+    if (ret == GS_OK && data->memory != NULL && xml_status(data->memory, data->size) == GS_ERROR) {
+        ret = GS_FAILED;
+    }
     http_data_free(data);
     return ret;
 }

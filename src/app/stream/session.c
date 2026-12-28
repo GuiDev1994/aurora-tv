@@ -294,6 +294,10 @@ void streaming_error_add_host_reason(session_t *session, const char *reason) {
     commons_log_info("Session", "Host's reason: %s", reason);
     char line[640];
     snprintf(line, sizeof(line), locstr("Reason from the PC: %s"), reason);
+    streaming_error_add_line(session, line);
+}
+
+void streaming_error_add_line(session_t *session, const char *line) {
     SDL_LockMutex(session->mutex);
     if (streaming_errno == GS_OK) {
         streaming_errno = STREAMING_ERROR_HOST_ENDED;
@@ -374,8 +378,7 @@ void session_config_init(app_t *app, session_config_t *config, const SERVER_DATA
         config->stream.supportedVideoFormats |= VIDEO_FORMAT_H264;
     }
     /* AV1 selected ⇒ advertise AV1 only (plus H.264 fallback). Host prefers HEVC when
-     * both bits are set, which made the AV1 checkbox appear ignored. NDL still presents
-     * AV1 at 60 Hz above that rate — that is a TV limit, not a reason to force HEVC. */
+     * both bits are set, which made the AV1 checkbox appear ignored. */
     if (app_config->av1 && (video_cap.codecs & SS4S_VIDEO_AV1)) {
         config->stream.supportedVideoFormats |= VIDEO_FORMAT_AV1_MAIN8;
         if ((app_config->hdr && video_cap.hdr) || app_config->force_10bit) {

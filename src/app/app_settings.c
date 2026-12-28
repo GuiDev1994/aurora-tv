@@ -203,7 +203,6 @@ void settings_initialize(app_settings_t *config, char *conf_dir) {
     config->home_key_to_host = false;
     config->block_tv_app_keys = false;
     config->frame_diag = false;
-    config->surround_51_reencode = false;
     /* Auto pairs audio with the video module (SMP/NDL). */
     set_string(&config->audio_backend, "auto");
     settings_apply_ntsc_preset_refresh(config, config->stream.fps);
@@ -315,7 +314,6 @@ bool settings_save(app_settings_t *config) {
 
     ini_write_section(fp, "audio");
     ini_write_string(fp, "audio_module", config->audio_backend);
-    ini_write_bool(fp, "surround_51_reencode", config->surround_51_reencode);
     ini_write_bool(fp, "frame_diag", config->frame_diag);
     if (config->audio_device && config->audio_device[0]) {
         ini_write_string(fp, "device", config->audio_device);
@@ -586,8 +584,10 @@ static int settings_parse(app_settings_t *config, const char *section, const cha
         config->render_queue_frames = 0;
     } else if (INI_FULL_MATCH("audio", "surround_pcm") || INI_FULL_MATCH("audio", "surround_51_mode")) {
         /* Retired client-PCM 5.1 (wrong speakers on LG bars, v1.2.x bool and the later mode). */
-    } else if (INI_FULL_MATCH("audio", "surround_51_reencode")) {
-        config->surround_51_reencode = INI_IS_TRUE(value);
+    } else if (INI_FULL_MATCH("audio", "surround_51_reencode") || INI_FULL_MATCH("audio", "dolby_audio") ||
+               INI_FULL_MATCH("video", "dolby_vision_test")) {
+        /* Retired experiments (2026-12): the re-encode did not stop the 5.1 cuts, and the Dolby ones
+         * added delay and a black screen. */
     } else if (INI_FULL_MATCH("audio", "frame_diag")) {
         config->frame_diag = INI_IS_TRUE(value);
     } else if (INI_NAME_MATCH("surround")) {
