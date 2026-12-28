@@ -1,6 +1,7 @@
 #include "app.h"
 #include "app_session.h"
 #include "streaming.controller.h"
+#include "pacing_graph.h"
 #include "picture_film.h"
 #include "soft_keyboard.h"
 
@@ -197,12 +198,14 @@ bool streaming_stats_shown() {
 
 static int sys_cpu_pct = -1;
 static int sys_ram_pct = -1;
+/** Degrees Celsius; -1 where the TV does not tell. */
+static int sys_soc_temp = -1;
 static unsigned sys_ram_used_mb;
 static unsigned sys_ram_total_mb;
 static unsigned long long sys_cpu_idle;
 static unsigned long long sys_cpu_total;
 
-/* ~1 Hz via streaming_refresh_stats. Two small /proc reads, no extra threads. */
+/* ~1 Hz via streaming_refresh_stats. Three small /proc reads, no extra threads. */
 static void sample_sys_load(void) {
     FILE *f = fopen("/proc/stat", "r");
     if (f != NULL) {
@@ -251,6 +254,33 @@ static void sample_sys_load(void) {
             sys_ram_pct = (int) (used * 100 / mem_total);
         }
     }
+
+    /* What LG's own fancontroller service reads. Open to apps, no root needed. */
+    sys_soc_temp = -1;
+    f = fopen("/proc/thermalinfo/soc_temperature", "r");
+    if (f != NULL) {
+        int temp = 0;
+        if (fscanf(f, "%d", &temp) == 1 && temp > 0 && temp < 150) {
+            sys_soc_temp = temp;
+        }
+        fclose(f);
+    }
+}
+
+/**
+ * "Host 4.1 · Net 2 · Dec 5.3 ms": the PC's capture and encode, the network round trip, and the TV's
+ * decoder. A part nobody measured is left out.
+ */
+static int streaming_format_latency(char *out, size_t size, bool have_host, float host_ms, unsigned net_ms,
+                                    bool have_decode, float decode_ms) {
+    char host[24] = "", decode[24] = "";
+    if (have_host) {
+        snprintf(host, sizeof(host), "Host %.1f \xC2\xB7 ", host_ms);
+    }
+    if (have_decode) {
+        snprintf(decode, sizeof(decode), " \xC2\xB7 Dec %.1f", decode_ms);
+    }
+    return snprintf(out, size, "%sNet %u%s ms", host, net_ms, decode);
 }
 
 bool streaming_refresh_stats() {
@@ -280,12 +310,10 @@ bool streaming_refresh_stats() {
         float hostMs = 0.0f;
         float submitMs = 0.0f;
         float decOnlyMs = 0.0f;
-        bool have_render = false;
         bool have_decode = false;
         bool have_encode = false;
         if (dst->submittedFrames) {
             submitMs = (float) dst->totalSubmitTime / (float) dst->submittedFrames;
-            have_render = true;
             if (vdec_stream_info.has_host_latency) {
                 hostMs = (float) dst->totalCaptureLatency / (float) dst->submittedFrames / 10.0f;
                 have_encode = true;
@@ -307,9 +335,12 @@ bool streaming_refresh_stats() {
         }
 
         if (app_configuration->stats_style == STATS_STYLE_MICRO) {
-            int n = snprintf(stats_line, sizeof(stats_line), "%.0f FPS  %.0f ms", dst->decodedFps, totalMs);
-            if (lossPct >= 0.05f && n > 0 && (size_t) n < sizeof(stats_line)) {
-                snprintf(stats_line + n, sizeof(stats_line) - (size_t) n, "  %.1f%%", lossPct);
+            int n = snprintf(stats_line, sizeof(stats_line), "%.2f FPS", dst->decodedFps);
+            if (have_decode && n > 0 && (size_t) n < sizeof(stats_line)) {
+                n += snprintf(stats_line + n, sizeof(stats_line) - (size_t) n, "  %.1f ms", decOnlyMs);
+            }
+            if (sys_soc_temp >= 0 && n > 0 && (size_t) n < sizeof(stats_line)) {
+                snprintf(stats_line + n, sizeof(stats_line) - (size_t) n, "  %d\xC2\xB0""C", sys_soc_temp);
             }
             lv_label_set_text(controller->stats_compact_label, stats_line);
             lv_color_t qc = totalMs <= 25.0f ? lv_palette_main(LV_PALETTE_GREEN)
@@ -321,31 +352,12 @@ bool streaming_refresh_stats() {
         (void) audio_ch;
 
         int len = snprintf(stats_line, sizeof(stats_line),
-                           "%dx%d %s%s FPS %.1f "
-                           "RTT %u/%u ms FD %.2f%% BW %.1f Mbps",
+                           "%dx%d %s%s  %.2f FPS  FD %.2f%%  BW %.1f Mbps | ",
                            w, h, codec, hdr_suffix,
-                           dst->decodedFps,
-                           (unsigned) dst->rtt, (unsigned) dst->rttVariance,
-                           lossPct, bitrateMbps);
-        if (len > 0 && (size_t) len < sizeof(stats_line) && (have_render || have_decode || have_encode)) {
-            len += snprintf(stats_line + len, sizeof(stats_line) - (size_t) len, " |");
-            bool first = true;
-            if (have_render && len > 0 && (size_t) len < sizeof(stats_line)) {
-                len += snprintf(stats_line + len, sizeof(stats_line) - (size_t) len,
-                                "%sS %.2fms", first ? "" : " \xb7 ", submitMs);
-                first = false;
-            }
-            if (have_decode && len > 0 && (size_t) len < sizeof(stats_line)) {
-                len += snprintf(stats_line + len, sizeof(stats_line) - (size_t) len,
-                                "%sD %.2fms", first ? "" : " \xb7 ", decOnlyMs);
-                first = false;
-            }
-            if (have_encode && len > 0 && (size_t) len < sizeof(stats_line)) {
-                len += snprintf(stats_line + len, sizeof(stats_line) - (size_t) len,
-                                "%sEn %.1fms", first ? "" : " \xb7 ", hostMs);
-                first = false;
-            }
-            (void) first;
+                           dst->decodedFps, lossPct, bitrateMbps);
+        if (len > 0 && (size_t) len < sizeof(stats_line)) {
+            len += streaming_format_latency(stats_line + len, sizeof(stats_line) - (size_t) len, have_encode, hostMs,
+                                            dst->rtt, have_decode, decOnlyMs);
         }
         if (len > 0 && (size_t) len < sizeof(stats_line)) {
             if (audio_stream_info.feedFailures > 0 || audio_stream_info.maxGapMs >= 40) {
@@ -357,10 +369,12 @@ bool streaming_refresh_stats() {
                 snprintf(stats_line + len, sizeof(stats_line) - (size_t) len, " | %s", audio_ch);
             }
         }
-        if (sys_ram_pct >= 0) {
+        if (sys_soc_temp >= 0 || sys_ram_pct >= 0) {
             size_t used = strlen(stats_line);
             if (used < sizeof(stats_line) - 16) {
-                if (sys_cpu_pct >= 0) {
+                if (sys_soc_temp >= 0) {
+                    snprintf(stats_line + used, sizeof(stats_line) - used, " | %d\xC2\xB0""C", sys_soc_temp);
+                } else if (sys_cpu_pct >= 0) {
                     snprintf(stats_line + used, sizeof(stats_line) - used, " C%d%% R%d%%",
                              sys_cpu_pct, sys_ram_pct);
                 } else {
@@ -406,7 +420,7 @@ bool streaming_refresh_stats() {
         : 0.0f;
     lv_label_set_text_fmt(controller->stats_items.frame_loss, "%.2f%% (%u %s)",
                           loss_pct, (unsigned) dst->networkDroppedFrames, locstr("total"));
-    lv_label_set_text_fmt(controller->stats_items.bandwidth, "%.3f Mbps",
+    lv_label_set_text_fmt(controller->stats_items.bandwidth, "%.1f Mbps",
                           (float) dst->currentBitrateKbps / 1000000.0f);
 
     float stream_hz = dst->decodedFps > 0.05f ? dst->decodedFps : (float) app_configuration->stream.fps;
@@ -433,6 +447,10 @@ bool streaming_refresh_stats() {
     lv_label_set_text_fmt(controller->stats_items.audio, "%s, %s (%s)", audio_stream_info.format,
                           audio_stream_info.channels, adec_id ? adec_id : "-");
 
+    if (controller->stats_items.pacing != NULL) {
+        pacing_graph_refresh(controller->stats_items.pacing);
+    }
+
     if (dst->submittedFrames) {
         if (vdec_stream_info.has_host_latency) {
             float avgCapLatency = (float) dst->totalCaptureLatency / (float) dst->submittedFrames / 10.0f;
@@ -441,9 +459,7 @@ bool streaming_refresh_stats() {
             lv_label_set_text(controller->stats_items.host_latency, locstr("not available"));
         }
         if (vdec_stream_info.has_decoder_latency) {
-            float avgSubmitTime = (float) dst->totalSubmitTime / (float) dst->submittedFrames;
-            lv_label_set_text_fmt(controller->stats_items.vdec_latency, "%.2f + %.2f ms",
-                                  avgSubmitTime, dst->avgDecoderLatency);
+            lv_label_set_text_fmt(controller->stats_items.vdec_latency, "%.2f ms", dst->avgDecoderLatency);
         } else {
             lv_label_set_text(controller->stats_items.vdec_latency, locstr("not available"));
         }

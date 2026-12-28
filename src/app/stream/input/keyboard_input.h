@@ -37,5 +37,11 @@ void keyboard_input_release_toggles(stream_input_t *input, keyboard_modifier_sta
 void keyboard_input_send_combo(stream_input_t *input, const keyboard_combo_step_t *steps, size_t count,
                              bool syskey_capture);
 
-/** Press keys in order (modifiers first), then release them in reverse: a custom or built-in shortcut. */
+/**
+ * Press keys in order (modifiers first): a custom or built-in shortcut. keyboard_input_shortcut_tick
+ * releases them in reverse a moment later, so games that read the keyboard once per frame see them.
+ */
 void keyboard_input_send_shortcut(stream_input_t *input, const short *keys, int count);
+
+/** From the main loop while there is a session. */
+void keyboard_input_shortcut_tick(stream_input_t *input);

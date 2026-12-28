@@ -1,4 +1,5 @@
 #include "session_video.h"
+#include "frame_intervals.h"
 #include "session_pacing_diag.h"
 
 #include "config.h"
@@ -36,6 +37,10 @@
 /** After first successful Feed, bail if the decoder stops accepting frames this long. */
 #define VDEC_DEAD_PIPELINE_MS 10000u
 
+/** HEVC access unit delimiter (any slice type). It opens the next frame, so a decoder that reads it
+ * knows the current one is over. */
+static const unsigned char hevc_aud[] = {0x00, 0x00, 0x00, 0x01, 0x46, 0x01, 0x50};
+
 static unsigned vdec_slices_for_stream(int width, int height, int fps) {
     if (fps <= 0) {
         fps = 60;
@@ -60,6 +65,8 @@ static unsigned char *buffer = NULL;
 static size_t buffer_size = 0;
 static size_t buffer_initial_size = 0;
 static int lastFrameNumber;
+/** The last frame was left out on purpose, and so were the ones missing after it. */
+static bool vdec_frame_skipped;
 /* Set when SS4S_PlayerVideoFeed returns NOT_READY. Consumed on the next
  * successful Feed: ask Limelight for one IDR so the decoder can resync. */
 static bool need_idr_on_resume = false;
@@ -67,7 +74,10 @@ static bool need_idr_on_resume = false;
 static Uint32 last_feed_ok_ticks = 0;
 static bool dead_pipeline_tripped = false;
 static struct VIDEO_STATS vdec_temp_stats;
+/** Arrival of the window's first frame, in microseconds: whole milliseconds are too coarse for "119.89". */
+static uint64_t vdec_window_start_us = 0;
 static int vdec_stream_format = 0;
+static bool vdec_aud_after_frame;
 static bool vdec_warned_near_buffer_limit;
 VIDEO_STATS vdec_summary_stats;
 /* Seqlock for vdec_summary_stats: odd while vdec_stat_submit is mid-write. */
@@ -82,7 +92,7 @@ static int vdec_delegate_submit(PDECODE_UNIT decodeUnit);
 
 static int vdec_finish_feed(SS4S_VideoFeedResult result, PDECODE_UNIT decodeUnit);
 
-static void vdec_stat_submit(const struct VIDEO_STATS *src, unsigned long now);
+static void vdec_stat_submit(const struct VIDEO_STATS *src, uint64_t now_us);
 
 static void stream_info_parse_size(PDECODE_UNIT decodeUnit, struct VIDEO_INFO *info);
 
@@ -97,22 +107,23 @@ DECODER_RENDERER_CALLBACKS ss4s_dec_callbacks = {
         .capabilities = CAPABILITY_DIRECT_SUBMIT,
 };
 
-void session_video_prepare_stream(void) {
+void session_video_prepare_stream(const STREAM_CONFIGURATION *stream) {
     int caps = CAPABILITY_DIRECT_SUBMIT;
-    const bool hevc = app_configuration != NULL && app_configuration->hevc;
+    /* From the stream, not the settings: a game can have a codec of its own. */
+    const bool hevc = (stream->supportedVideoFormats & VIDEO_FORMAT_MASK_H265) != 0;
     const bool sliced = hevc && app_configuration != NULL && app_configuration->hevc_sliced_frames;
     unsigned slices = 1;
+    /* Also how frames are left out when LG's decoder falls behind, see DR_FRAME_SKIPPED. */
+    caps |= CAPABILITY_REFERENCE_FRAME_INVALIDATION_AV1;
     if (hevc) {
         caps |= CAPABILITY_REFERENCE_FRAME_INVALIDATION_HEVC;
         if (sliced) {
-            slices = vdec_slices_for_stream(app_configuration->stream.width,
-                                            app_configuration->stream.height,
-                                            app_configuration->stream.fps);
+            slices = vdec_slices_for_stream(stream->width, stream->height, stream->fps);
             caps |= CAPABILITY_SLICES_PER_FRAME(slices);
         }
     }
     commons_log_info("Session", "Video SDP caps: direct submit, %s, %u slices/frame%s",
-                     hevc ? "RFI" : "no RFI", slices, sliced ? "" : " (sliced frames off)");
+                     hevc ? "RFI" : "RFI for AV1 only", slices, sliced ? "" : " (sliced frames off)");
     ss4s_dec_callbacks.capabilities = caps;
 }
 
@@ -152,12 +163,14 @@ int vdec_delegate_setup(int videoFormat, int width, int height, int redrawRate, 
     vdec_stream_format = videoFormat;
     vdec_stream_info.format = video_format_name(videoFormat);
     lastFrameNumber = 0;
+    vdec_frame_skipped = false;
     need_idr_on_resume = false;
     last_feed_ok_ticks = 0;
     dead_pipeline_tripped = false;
     frames_since_idr = 0;
     vdec_stream_target_fps = redrawRate > 0 ? redrawRate : 60;
     vdec_warned_near_buffer_limit = false;
+    frame_intervals_reset();
     session_pacing_diag_reset();
 
     if (videoFormat & VIDEO_FORMAT_MASK_AV1) {
@@ -204,6 +217,8 @@ int vdec_delegate_setup(int videoFormat, int width, int height, int redrawRate, 
     }
 
     app_t *app = session->app;
+    const char *module = SS4S_ModuleInfoGetId(app->ss4s.selection.video_module);
+    vdec_aud_after_frame = module != NULL && strcmp(module, "ndl-webos5") == 0 && info.codec == SS4S_VIDEO_H265;
     if (app->ss4s.video_cap.transform & SS4S_VIDEO_CAP_TRANSFORM_UI_EXCLUSIVE) {
         app_bus_post_sync(app, (bus_actionfunc) app_ui_close, &app->ui);
     }
@@ -235,6 +250,7 @@ void vdec_delegate_cleanup(void) {
 }
 
 static int vdec_finish_feed(SS4S_VideoFeedResult result, PDECODE_UNIT decodeUnit) {
+    vdec_frame_skipped = result == SS4S_VIDEO_FEED_SKIPPED || result == SS4S_VIDEO_FEED_HELD;
     if (result == SS4S_VIDEO_FEED_OK) {
         last_feed_ok_ticks = SDL_GetTicks();
         if (decodeUnit->frameType == FRAME_TYPE_IDR) {
@@ -270,6 +286,10 @@ static int vdec_finish_feed(SS4S_VideoFeedResult result, PDECODE_UNIT decodeUnit
     } else if (result == SS4S_VIDEO_FEED_REQUEST_KEYFRAME) {
         commons_log_info("Session", "IDR reason: decoder REQUEST_KEYFRAME");
         return DR_NEED_IDR;
+    } else if (result == SS4S_VIDEO_FEED_SKIPPED) {
+        return DR_FRAME_SKIPPED;
+    } else if (result == SS4S_VIDEO_FEED_HELD) {
+        return DR_FRAME_HELD;
     } else if (result == SS4S_VIDEO_FEED_NOT_READY) {
         need_idr_on_resume = true;
         /* After the pipeline has accepted at least one frame, prolonged NOT_READY
@@ -293,7 +313,7 @@ static int vdec_finish_feed(SS4S_VideoFeedResult result, PDECODE_UNIT decodeUnit
 }
 
 int vdec_delegate_submit(PDECODE_UNIT decodeUnit) {
-    if ((size_t) decodeUnit->fullLength > buffer_size) {
+    if ((size_t) decodeUnit->fullLength + sizeof(hevc_aud) > buffer_size) {
         if ((size_t) decodeUnit->fullLength > DECODER_BUFFER_MAX_SIZE) {
             commons_log_error("Session", "Decode unit %d bytes exceeds %zu byte cap, dropping",
                               decodeUnit->fullLength, (size_t) DECODER_BUFFER_MAX_SIZE);
@@ -303,7 +323,7 @@ int vdec_delegate_submit(PDECODE_UNIT decodeUnit) {
         if (new_size == 0) {
             new_size = vdec_buffer_initial_bytes();
         }
-        while (new_size < (size_t) decodeUnit->fullLength) {
+        while (new_size < (size_t) decodeUnit->fullLength + sizeof(hevc_aud)) {
             new_size *= 2;
         }
         unsigned char *new_buffer = realloc(buffer, new_size);
@@ -319,17 +339,21 @@ int vdec_delegate_submit(PDECODE_UNIT decodeUnit) {
     unsigned long ticksms = SDL_GetTicks();
     if (lastFrameNumber <= 0) {
         vdec_temp_stats.measurementStartTimestamp = ticksms;
+        vdec_window_start_us = decodeUnit->receiveTimeUs;
         lastFrameNumber = decodeUnit->frameNumber;
     } else {
-        vdec_temp_stats.networkDroppedFrames += decodeUnit->frameNumber - (lastFrameNumber + 1);
+        if (!vdec_frame_skipped) {
+            vdec_temp_stats.networkDroppedFrames += decodeUnit->frameNumber - (lastFrameNumber + 1);
+        }
         vdec_temp_stats.totalFrames += decodeUnit->frameNumber - (lastFrameNumber + 1);
         lastFrameNumber = decodeUnit->frameNumber;
     }
     unsigned stats_window_ms = streaming_stats_shown() ? 1000u : 2000u;
     if (ticksms - vdec_temp_stats.measurementStartTimestamp > stats_window_ms) {
-        vdec_stat_submit(&vdec_temp_stats, ticksms);
+        vdec_stat_submit(&vdec_temp_stats, decodeUnit->receiveTimeUs);
         memset(&vdec_temp_stats, 0, sizeof(vdec_temp_stats));
         vdec_temp_stats.measurementStartTimestamp = ticksms;
+        vdec_window_start_us = decodeUnit->receiveTimeUs;
     }
 
     vdec_temp_stats.receivedFrames++;
@@ -360,11 +384,18 @@ int vdec_delegate_submit(PDECODE_UNIT decodeUnit) {
     if (decodeUnit->frameType == FRAME_TYPE_IDR) {
         flags |= SS4S_VIDEO_FEED_DATA_KEYFRAME;
     }
+    /* LG's decoder waits for the start of the next frame before it finishes this one. Handing it that
+     * start now saves a whole frame: 21.5 -> 12-13 ms on a C5 at 3.6K 120. */
+    if (vdec_aud_after_frame) {
+        memcpy(buffer + length, hevc_aud, sizeof(hevc_aud));
+        length += sizeof(hevc_aud);
+    }
     /* Host capture PTS. Modules use it only when a host-clock pacer is enabled; the NDL
      * frame diagnostics always record it. */
     const int64_t pts_us = decodeUnit->presentationTimeUs > 0
                            ? (int64_t) decodeUnit->presentationTimeUs
                            : (int64_t) -1;
+    frame_intervals_add(LiGetMicroseconds());
     SS4S_VideoFeedResult result = SS4S_PlayerVideoFeedWithPTS(player, buffer, length, flags, pts_us);
     return vdec_finish_feed(result, decodeUnit);
 }
@@ -389,18 +420,18 @@ void vdec_stats_snapshot(struct VIDEO_STATS *out) {
     } while ((s1 & 1u) != 0 || s1 != s2);
 }
 
-void vdec_stat_submit(const struct VIDEO_STATS *src, unsigned long now) {
+void vdec_stat_submit(const struct VIDEO_STATS *src, uint64_t now_us) {
     struct VIDEO_STATS *dst = &vdec_summary_stats;
     vdec_stats_write_begin();
     memcpy(dst, src, sizeof(struct VIDEO_STATS));
-    unsigned long delta = now - dst->measurementStartTimestamp;
-    if (delta <= 0) {
+    if (now_us <= vdec_window_start_us) {
         vdec_stats_write_end();
         return;
     }
-    dst->totalFps = (float) dst->totalFrames / ((float) delta / 1000);
-    dst->receivedFps = (float) dst->receivedFrames / ((float) delta / 1000);
-    dst->decodedFps = (float) dst->submittedFrames / ((float) delta / 1000);
+    const float delta = (float) (now_us - vdec_window_start_us) / 1000.0f;
+    dst->totalFps = (float) dst->totalFrames / (delta / 1000);
+    dst->receivedFps = (float) dst->receivedFrames / (delta / 1000);
+    dst->decodedFps = (float) dst->submittedFrames / (delta / 1000);
     dst->currentBitrateKbps = (uint32_t) ((dst->receivedBytes * 8) / (delta / 1000.0f));
     const bool show_stats = streaming_stats_shown();
     if (show_stats) {
@@ -414,6 +445,7 @@ void vdec_stat_submit(const struct VIDEO_STATS *src, unsigned long now) {
         vdec_stream_info.has_decoder_latency = true;
     } else {
         dst->avgDecoderLatency = 0;
+        vdec_stream_info.has_decoder_latency = false;
     }
     int rq = -1;
     if (player != NULL && SS4S_PlayerGetVideoRenderQueueLength(player, &rq)) {

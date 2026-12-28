@@ -150,15 +150,6 @@ static lv_obj_t *create_obj(lv_fragment_t *self, lv_obj_t *container) {
     lv_obj_add_event_cb(idr_slider, idr_refresh_slider_cb, LV_EVENT_VALUE_CHANGED, pane);
     idr_refresh_state_update(pane);
 
-#if TARGET_WEBOS
-    pref_header(view, locstr("Audio"));
-    lv_obj_t *reencode = pref_checkbox(view, locstr("Re-encode 5.1 audio"),
-                                       &app_configuration->surround_51_reencode, false);
-    lv_obj_add_event_cb(reencode, reconnect_cb, LV_EVENT_VALUE_CHANGED, pane);
-    pref_desc_label(view, locstr("Aurora decodes the PC's 5.1 sound and encodes it again before the TV plays it. "
-                                 "Try it if 5.1 cuts out. Uses more of the TV's processor."), false);
-
-#endif
     pref_header(view, locstr("Frame pacing"));
     pref_checkbox(view, locstr("Frame timing log"), &app_configuration->frame_diag, false);
     pref_desc_label(view, locstr("Writes one line a second to the on-screen log saying where frame spacing goes "

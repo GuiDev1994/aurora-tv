@@ -1202,3 +1202,79 @@ msgstr "Todos os controles"
 #: src/app/ui/common/gamepad_tester.c
 msgid "Different"
 msgstr "Diferentes"
+
+#: src/app/stream/session_worker.c
+#, c-format
+msgid "The TV's network adapter (%s) disappeared."
+msgstr "O adaptador de rede da TV (%s) desapareceu."
+
+#: src/app/stream/session_worker.c
+#, c-format
+msgid "The TV's network adapter (%s) lost its link."
+msgstr "O adaptador de rede da TV (%s) perdeu a conexão com o cabo."
+
+#: src/app/stream/session_worker.c
+#, c-format
+msgid "The TV's network adapter (%s) is connected but stopped receiving data."
+msgstr "O adaptador de rede da TV (%s) está conectado, mas parou de receber dados."
+
+#: src/app/stream/session_worker.c
+msgid "Unplug the adapter from the TV's USB port and plug it in again."
+msgstr "Retire o adaptador da porta USB da TV e conecte-o novamente."
+
+#: src/app/ui/streaming/streaming.view.c
+msgid "Frame pacing"
+msgstr "Ritmo dos quadros"
+
+#: src/app/ui/launcher/apps.controller.c
+msgid "Switch games?"
+msgstr "Trocar de jogo?"
+
+#: src/app/ui/launcher/apps.controller.c
+msgid "Switch"
+msgstr "Trocar"
+
+#: src/app/ui/launcher/apps.controller.c
+msgid "Another game"
+msgstr "Outro jogo"
+
+#: src/app/ui/launcher/apps.controller.c
+#, c-format
+msgid "%s is running on the PC. It will be closed to start %s, and unsaved progress will be lost."
+msgstr "%s está aberto no PC. Ele será fechado para iniciar %s, e o progresso não salvo será perdido."
+
+#: src/app/ui/settings/panes/host.pane.c
+msgid "Micro shows only FPS, decode time and temperature in a small tag."
+msgstr "Micro mostra só FPS, tempo de decodificação e temperatura em uma etiqueta pequena."
+
+#: src/app/ui/launcher/apps.controller.c
+msgid "Stream settings"
+msgstr "Configuração da transmissão"
+
+#: src/app/ui/launcher/game_settings.dialog.c
+msgid "Stream settings for this game"
+msgstr "Configuração da transmissão deste jogo"
+
+#: src/app/ui/launcher/game_settings.dialog.c
+msgid "Codec"
+msgstr "Codec"
+
+#: src/app/ui/launcher/game_settings.dialog.c
+msgid "Default"
+msgstr "Padrão"
+
+#: src/app/ui/launcher/game_settings.dialog.c
+msgid "Frame rate"
+msgstr "Taxa de quadros"
+
+#: src/app/ui/launcher/game_settings.dialog.c
+msgid "Bitrate"
+msgstr "Bitrate"
+
+#: src/app/ui/launcher/game_settings.dialog.c
+msgid "Use the general settings"
+msgstr "Usar a configuração geral"
+
+#: src/app/ui/launcher/game_settings.dialog.c
+msgid "Used the next time you start or resume this game. Left and right change a value."
+msgstr "Vale na próxima vez que você iniciar ou retomar este jogo. Esquerda e direita mudam o valor."

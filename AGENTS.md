@@ -90,9 +90,7 @@ Cross-cutting mechanics worth knowing before touching anything:
   `PltGetMicroseconds()`. Re-verify on every moonlight-common-c bump.
 - **Direct submit**: video sets `CAPABILITY_DIRECT_SUBMIT`, so `submitDecodeUnit` runs on
   the RTP receive thread. Anything that blocks in the feed path stops the socket from
-  being drained. Audio sets it too on webOS except with "Re-encode 5.1 audio", which transcodes
-  Opus in the feed (#66); `session_audio_prepare_callbacks()` picks it before
-  `LiStartConnection`. v1.2.3–v1.3.3 had it off for every mode: Limelight then queues audio in a
+  being drained. Audio sets it too. v1.2.3–v1.3.3 had it off for every mode: Limelight then queues audio in a
   30-packet LBQ and flushes all 150 ms when it overflows, and #108 reports cuts from exactly v1.2.3.
 - **Remote Settings / "..." buttons**: they are system key actions that launch an app over
   Aurora, so `SDL_WEBOS_ACCESS_POLICY_KEYACTION_LAUNCH_APP=false` silences them everywhere
@@ -128,7 +126,9 @@ Cross-cutting mechanics worth knowing before touching anything:
   width free while the menu is open, and its close button is the row below Quit in `dock_navigate`.
   The main page nearly fills the 480 DPX of height: another row means shrinking something.
 - **Stats overlay styles** (`streaming.view.c`, `stats_style` / `stats_position` in `[video]`):
-  Detailed panel, Compact bar, or Micro pill (quality dot, FPS, latency, loss only when > 0).
+  Detailed panel, Compact bar, or Micro pill (quality dot, FPS, decode time, temperature).
+  Detailed ends with a frame pacing graph (`pacing_graph.c`): time between frames reaching the decoder, redrawn only with the
+  other stats, once a second.
   `streaming_stats_fit` places all three: six spots (corners plus top/bottom centre; the bar
   only uses top/bottom), shifted off the dock while unpinned. The micro pill hides its two
   buttons while pinned, and `dock_navigate` skips them then. The old `show_stats_compact`
@@ -151,6 +151,55 @@ Cross-cutting mechanics worth knowing before touching anything:
   single pad, by `config_id` (vendor, product and serial, or the GUID). Always change them through
   `app_input_set_gamepad_type`, which announces the pad again during a stream. A forced type also
   sets `controller_remap`: hosts take face buttons by position, SDL gives Nintendo ones by label.
+- **Network watch** (`stream/net_watch.c`, run by the session worker once a second): follows the
+  stream's interface through its sysfs counters. The log gets two "Net" lines a minute (rates, errors,
+  driver, USB speed; app memory, threads, open files) and one at once when nothing arrives for 5 s, the
+  link drops or the interface vanishes; a stream that then ends in an error names the adapter in its
+  dialog. It was added for a C5 (no root) whose USB Ethernet dies after 30+ minutes of play until the
+  TV is powered off (2026-12, cause not found yet). `stream_priority.c` does nothing without root, so
+  its USB tuning is not involved there. mDNS discovery is off during a stream.
+- **Dolby Vision and Dolby Digital Plus: tried and removed** (2026-12, at the user's request). NDL signals neither,
+  so both went through Starfish (`smp-webos`). Dolby Vision (HEVC HDR10 plus a fixed Profile 8.1 RPU, Kodi's
+  `DolbyHdrInfo`) reached the TV as Dolby Vision, but the C5 usually kept the picture muted (frames displayed, no
+  `mute-off win[0]` in the kernel log). No effect: `blankVideo` on and off, new decoder caps, and altering fps and
+  height per frame. E-AC-3 from Vibepollo only added delay, and Starfish broke 5.1. Neither is worth retrying without
+  an LG API for it. Keys `dolby_vision_test` and `dolby_audio` are ignored.
+- **LG's player runs in our process**: NDL and Starfish build their GStreamer pipeline inside Aurora, so a hook on
+  `GstBin::element-added` reaches the real sinks. NDL's video sink has app-type `DIRECTMEDIA`, `sync=0`, `low-delay=1`
+  (free running, `lxvo_set_low_latency(2)`). Raising the audio sink's `nodelay-skip` to 160 ms for 5.1 was tried and
+  removed with the rest. The kernel log (`vdisp`, `vdec` lines) is the best view of what is displayed on a rooted TV.
+- **Decode time** (ss4s `modules/webos/common/aurora_decode_probe.c`): from the NDL feed call to the picture leaving
+  LG's decoder, by a pad probe on its output, matched by timestamp. No probe means no number, never an estimate. The wait
+  for the panel after that is not in it. The TV's temperature comes from `/proc/thermalinfo/soc_temperature`, which apps
+  can read without root.
+- **AUD after every HEVC frame** (`vdec_aud_after_frame`, NDL only): LG's decoder gave each picture back only 11.3 ms after
+  the *next* frame went in, one frame late. An access unit delimiter appended to each frame ends that wait: 21.3-21.5 ms
+  without it, 11.8-13.2 ms with it (C5, 3.6K 120, 2026-12, same connection, switching every 5 s). Filler data and trailing
+  zeros did nothing. H.264 and AV1 not tried. What is left is LG's chip: 9 ms at 2K or in light 4K
+  scenes (32 Mbps), up to 15 ms in heavy 4K 120. Aurora itself adds 0.15 ms between the last packet and the decoder.
+- **Decoder backlog** (ss4s `aurora_decode_backlog.c`, NDL only): this is the old "4K delay that keeps growing". LG's player
+  queues compressed frames without limit and no NDL call says so. Measured on the C5 (2026-12-28, HEVC 4K 120, 246 Mbps): 8-9 ms and
+  no queue in light scenes, about 111 of 120 frames decoded in heavy ones, so 70 ms more every second. The decode probe sees it: when for 0.1 s at
+  least 3 frames and 25 ms more than the stream's best stay inside, frames are withheld until the queue is nearly gone (`SS4S_VIDEO_FEED_HELD`,
+  `DR_FRAME_HELD` in our moonlight-common-c), and with the last of them (`..._SKIPPED`) the host is asked once to go on from the last frame that
+  went in, as after a network loss (reference frame invalidation, now on for AV1 too). Asking at the first withheld frame was tried on the C5
+  and was worse: the answer came with the queue still there and was withheld too, Vibepollo fell back to an I-frame, and it looped 6 times a
+  second at 87 fps. Before that, a keyframe every 5 s let the delay reach 0.5-1 s. The present
+  version on the C5 (The Occultist, AV1 4K 120 at 150 Mbps): delay near 50 ms, but in the heavy scene 77-98 fps decoded and a gap of about 70 ms
+  three times a second, always resumed by an I-frame, since 7-18 frames are withheld and that is past what the host can go back. It never blocks the feed: that is the RTP thread. Lowering the bitrate by itself
+  through the host's `/bitrate` was tried and removed the same day at the user's request: it held 120 fps only from 246 down to 123 Mbps, and
+  looked bad. 3584x2016 at 240 Mbps has no queue at all: the decoder's limit is about that many pixels per second.
+- **LG's player setup** (ss4s `aurora_player_setup.c`, NDL only): the player gives its decoder and sink a `resource-info` structure whose
+  `hfr` and `max-frame-rate` come from the TV's codec table (`/etc/umediaserver/device_codec_capability_config.json`: AV1 60, H.265 120).
+  For AV1 above 60 fps they are changed on their way in, by wrapping the class's `set_property`. AV1 is confirmed on the C5 (2026-12-28,
+  3840x2160 HDR, 150 Mbps): `init_codec` reads `av1,lowdelay,hfr ... fr 120/1`, 2404 frames shown in 20 s and 2 dropped in 5 minutes, no decoder
+  queue. Count frames in `vdisp` (`f` between two lines): its `p60.00` label stays at 60 even then.
+  That label, and the "4K 60" in the TV's own info, come from the rate written on each decoded frame, which is unknown (0/1) for AV1.
+  `AuroraPlayerSetupFrame` writes the stream's rate there (offset 32 of the 188-byte frame info): since then the C5
+  logs `p120.00` and `Vfreq: 1200`. LG's reported picture latency stayed at 17 ms. `vdisp` drops went from about 1.5 to 4.5 per 20 s, in
+  different games, so not a like for like comparison.
+  Tried and removed (2026-12-28): writing `timing_info` into the AV1 sequence header (alone it left the TV at 60 Hz) and asking for
+  `vdec-monopolize` on 4K HEVC, never seen to help.
 - **pbnjson**: `jdomparser_get_result()` returns its own reference: `j_release()` it as well as
   releasing the parser. Aurora leaked the Bluetooth device list every few seconds without it.
 - **Upstream PRs already covered** (2026-12): moonlight-tv #652 (hide the TV pointer) and #649
@@ -180,12 +229,20 @@ Cross-cutting mechanics worth knowing before touching anything:
   plus up to 16 custom ones, each its own key in an `[shortcuts]` section of `aurora.ini`
   (`shortcutN = Name|CTRL+SHIFT+ESC`; one key per shortcut because inih caps line length). They
   are managed only from the stream menu, so there is no settings pane for them.
-  `keyboard_input_send_shortcut` presses in order and releases in reverse.
+  `keyboard_input_send_shortcut` presses in order; `keyboard_input_shortcut_tick` releases in reverse 50 ms later.
 - **Wake-on-LAN** (`launcher/apps.controller.c`, `wake_retry_*`): "Wake" shows the "Waking computer"
   screen at once (spinner, elapsed time, Cancel) and polls the host, one request at a time, until
   it answers or two minutes pass. `worker_wol` only sends the packets and must not wait. With Host →
   "Reconnect automatically after Wake" (`wol_keep_retrying`, on by default) off, the screen still
   shows, with Retry and Cancel, and nothing polls.
+- **Quitting and switching games**: `pcmanager_quit_host_app` (worker threads only) asks the host whether the app closed
+  and cancels a second time if not; use it rather than `gs_quit_app`. Choosing another game while one runs asks first
+  (`launcher_start_game`), then quits and starts the new one from `quitgame_cb`.
+- **Settings of one game** (`profile/game_settings.c`, game options menu → "Stream settings"): resolution, frame rate, bitrate and codec,
+  each either its own or "Default". They live in `games.ini`, one `[<host uuid>_<app id>]` section per game with only the keys it sets.
+  `app_session_begin` applies them to a copy of the settings for that stream, so `app_configuration` keeps the general ones: stream code that
+  needs the real codec, size or fps must read `session->config.stream`. The ID is the host's, and Sunshine-family hosts may change it when the
+  app's name or cover changes; the game then follows the general settings again.
 - **Game grid** (`launcher/apps.controller.c`): `lv_gridview` cannot change its column count
   in place (`clear_rows()` skips the last row and the focused item), and `appitem_view()`
   sizes tiles only once. So when the "Game grid" setting (`launcher_grid_rows`) changes,
@@ -291,13 +348,8 @@ Moonlight on their eARC setup — Aurora's client PCM + RemapPcm51 path was wron
 | `surroundParams=642014523` in `session_worker.c` | Host advertises the mapping `IsOpusPassthroughSupported()` already expects | Required. Nulling it (v1.2.0–1.2.3) forced `opus_fix` re-encode and wrong speakers. |
 | NDL Opus passthrough | Opus preferred when SS4S advertises it and host mapping matches | Correct 5.1 on user's setup. Do **not** force client PCM or RemapPcm51. |
 
-Experimental → "Re-encode 5.1 audio" (`surround_51_reencode`, off, `SS4S_NDL_OPUS_REENCODE`)
-is the one 5.1 option left: ss4s `opus_fix` decodes the host's Opus with the host's mapping
-(host order FL FR C LFE RL RR) and re-encodes it CBR into NDL's own 4-stream layout
-`{0,1,4,5,2,3}`, the same layout passthrough feeds, so speakers should match passthrough. The
-feed then runs on Limelight's decoder thread, not the receive thread (#59, #66). An older
-re-encode was reported with wrong speakers (also upstream 1.28, mariotaku/moonlight-tv#506),
-from an era when `surroundParams` was nulled; not re-measured yet.
+"Re-encode 5.1 audio" (`surround_51_reencode`: ss4s `opus_fix` into NDL's own layout) was removed in 2026-12:
+the cuts stayed. `opus_fix` remains only for a host whose 5.1 mapping NDL cannot take. Passthrough is the one 5.1 path.
 
 Client PCM 5.1 ("5.1 audio mode" → PCM) was removed in 2026-12: it stopped the cuts but LG's
 6-channel PCM path is not discrete on LG bars (FL RR FR RL C LFE left RL silent and RR in the
@@ -352,6 +404,24 @@ present on arrival with no panel vsync exposed, so the PC/panel clock phase drif
 lands on the wrong vsync. Not fixable in the client; don't reopen it without a new NDL/vsync
 API. NTSC 119.88 on both ends changed nothing either.
 
+**New measurement (2026-12-27), partly against the verdict above:** on the rooted C5 the panel runs at 119.89 Hz
+(`DE2VSYNC` in `/proc/interrupts`) while a 120 fps stream arrives at about 120.08. The kernel log's `vdisp ... monitor`
+line counts displayed (`o`) and dropped (`d`) frames: in every session with a full-rate host the TV dropped one frame
+every 3.1 s and displayed 119.77. The rate mismatch alone explains one per 5 s; the rest is most likely arrival jitter
+against a queue of 1-2 frames. "NTSC 119.88 changed nothing" was judged by eye, without this counter. Next test: Custom
+FPS 119.89 (119.88 is cleared as a preset), which Vibepollo accepts (it only checks that it rounds to maxFPS) and hands
+to RTSS as a fraction, reading `d` before and after.
+ Done the same day: at 119.89 the TV dropped 0 frames in 85 s (at 120: about 31
+per 100 s) and showed one new frame per refresh for the first 70 s, yet the user saw the same microstutter. So the
+drops are real and fixable but are not what they notice. The panel is not running at 144 Hz: `DE2VSYNC` measures
+119.89 idle, and the driver logs `Vfreq:1198` during the stream. A second 119.89 session (200 s) matched the rate too
+(shown + dropped = panel refreshes) but dropped 4-5 frames and repeated as many every 20 s, with the queue at 1-2: the
+likely reason is the phase between arrival and vsync, which a matched rate freezes at whatever the connection got.
+The PC was even in that log ("host" odd 0-1 while panning), so it is not the first suspect. Not yet known: whether the
+user feels the difference between a session with and without drops. Check that before writing a phase control.
+`RQ=-1` in the "live" log line only means `ndl-webos5` does not implement `GetVideoRenderQueueLength`. Up to v1.7.0
+"D" there (and "Decoder latency") was queue length times frame interval, not decode time.
+
 The 4K120 delay is the picture only: audio and input stay real time, and a phone decoding the
 same host at 4K120 HDR 290 Mbps is fine. Frame diag shows arrival vs host PTS constant and feed
 at 120 fps. Delay grows with pixels × bitrate (3712×2088 slower than 4K, 80 Mbps stable, 150+
@@ -387,15 +457,18 @@ Facts that matter and are easy to get wrong:
 - `NDL_DirectVideoGetRenderBufferLength` is the one real observable: if the renderer holds
   no frames it cannot align anything to vsync, and presentation phase just follows arrival.
 
-## AV1 120 Hz (C5 NDL) — verified, do not chase with PTS
+## AV1 120 Hz (C5 NDL): works since 2026-12-28
 
-NDL feeds 120 AV1 frames/s (overlay FPS is submit rate). UFOTest 120 looks identical
-to 60, with stutter; HEVC 120 is clearly sharper. PTS-now, unique-ms, 8 ms future
-grid, no frame-drop threshold, and an AV1 feed thread did not change that.
-
-HEVC on the same NDL path ignores PTS and presents on arrival. AV1 honors the
-decoder clock and presents at 60 Hz. That is the TV AV1 DirectVideo path, not
-bitrate. Do not "fix" it by changing HEVC. For 120 fps, use HEVC.
+For months AV1 was shown at 60 Hz whatever was fed (PTS-now, unique-ms, an 8 ms future grid, no frame-drop threshold and a feed thread
+changed nothing). The cause was LG's codec table, not the decoder: see "LG's player setup" above. Keep the frame-drop threshold off for AV1.
+At 4K 120 AV1 has kept up where HEVC falls behind (150 Mbps against 246, so not yet a like for like comparison).
+Its limit is not pixels: The Occultist queued at 3840x2160, 3584x2016 and 2560x1440 alike (2026-12-28). Turning the camera at 4K, frames of
+about 80 KB (120 Mbps set) decoded at 92-117 fps and 125 KB ones (150 Mbps) at 77-98, while 76-100 KB frames of calmer pictures ran at a steady 120.
+Within that game movement and bitrate both count, but the picture counts most: Control at 4K with 180 Mbps set sends 135 KB frames and they
+decode at a steady 120 fps with no queue and no cuts. Why an 80 KB frame of one game costs more than a 135 KB one of another is not known.
+HEVC took far more: 111 fps at 4K with 246 Mbps, and no
+queue at 3584x2016 with 240. For heavy games HEVC at 3584x2016 is the better choice; another game ran AV1 4K at 183 Mbps for 20 minutes with no queue.
+To measure: `/proc/lxvdec/last_created/status` (root) has `frame_decoded`, `cpb_write`, `cpb_read` and `cpb_data`.
 
 ## Submodule / dependency notes
 

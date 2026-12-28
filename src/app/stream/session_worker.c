@@ -13,6 +13,7 @@
 #include "stream/adaptive_bitrate.h"
 #include "stream/host_failure.h"
 #include "stream/link_hint.h"
+#include "stream/net_watch.h"
 #include "app_session.h"
 #include "backend/pcmanager/pclist.h"
 #include "backend/pcmanager/priv.h"
@@ -32,7 +33,7 @@
 
 #if TARGET_WEBOS
 /* Installer greps this string out of the ELF. */
-static const char aurora_build_tag[] __attribute__((used)) = "aurora-v1.7.0";
+static const char aurora_build_tag[] __attribute__((used)) = "aurora-v1.8.0";
 #endif
 
 /* Rubylight 3.0+ (bandwidthProbeVersion) keeps why it refused this device's stream in the handshake. */
@@ -60,6 +61,59 @@ static void add_reason_after_host_ended(session_t *session, const uuidstr_t *uui
     pcmanager_unlock(pcmanager);
     streaming_error_add_host_reason(session, reason);
     free(reason);
+}
+
+#define NET_WATCH_TICK_MS 1000
+#define NET_WATCH_REPORT_MS 60000
+
+static void net_watch_log(net_watch_t *watch) {
+    char line[256], resources[128];
+    net_watch_summary(watch, SDL_GetTicks(), line, sizeof(line));
+    net_watch_resources(resources, sizeof(resources));
+    commons_log_info("Net", "%s", line);
+    commons_log_info("Net", "%s", resources);
+}
+
+static void net_watch_tick(net_watch_t *watch) {
+    if (!watch->readable) {
+        return;
+    }
+    Uint32 now = SDL_GetTicks();
+    if (net_watch_sample(watch, now)) {
+        static const char *const names[] = {"receiving again", "link up but nothing received", "link down",
+                                            "interface gone"};
+        commons_log_warn("Net", "%s %s: %s, %u packets sent since the last one received", watch->ifname,
+                         watch->driver, names[watch->state],
+                         (unsigned) (watch->last.tx_packets - watch->tx_at_last_rx));
+        net_watch_log(watch);
+    } else if (now - watch->reported_ms >= NET_WATCH_REPORT_MS) {
+        net_watch_log(watch);
+    }
+}
+
+/* "Network error happened" alone sends people to the PC. When the TV's own adapter died, say so. */
+static void add_reason_after_network_loss(session_t *session, const net_watch_t *watch) {
+    if (!watch->readable || watch->state == NET_WATCH_OK || streaming_errno == GS_OK) {
+        return;
+    }
+    char adapter[64], line[256];
+    snprintf(adapter, sizeof(adapter), "%s%s%s", watch->ifname, watch->driver[0] ? ", " : "", watch->driver);
+    switch (watch->state) {
+        case NET_WATCH_GONE:
+            snprintf(line, sizeof(line), locstr("The TV's network adapter (%s) disappeared."), adapter);
+            break;
+        case NET_WATCH_LINK_DOWN:
+            snprintf(line, sizeof(line), locstr("The TV's network adapter (%s) lost its link."), adapter);
+            break;
+        default:
+            snprintf(line, sizeof(line), locstr("The TV's network adapter (%s) is connected but stopped receiving data."),
+                     adapter);
+            break;
+    }
+    streaming_error_add_line(session, line);
+    if (watch->usb_mbps > 0) {
+        streaming_error_add_line(session, locstr("Unplug the adapter from the TV's USB port and plug it in again."));
+    }
 }
 
 int session_worker(session_t *session) {
@@ -153,7 +207,7 @@ int session_worker(session_t *session) {
     SS4S_PlayerSetViewportSize(session->player, app->ui.width, app->ui.height);
     SS4S_PlayerSetUserdata(session->player, app);
 
-    session_video_prepare_stream();
+    session_video_prepare_stream(&session->config.stream);
 
 #if TARGET_WEBOS
     /* Force-off experimental SS4S pacing. Enabling it (the default in some
@@ -163,14 +217,16 @@ int session_worker(session_t *session) {
     setenv("SS4S_NDL_SMOOTH_PACING", "0", 1);
     setenv("SS4S_PANEL_PHASE_PACING", "0", 1);
     setenv("SS4S_PAUSE_AT_DECODE_TIME", "0", 1);
-    /* Experimental "Re-encode 5.1 audio": the NDL module transcodes Opus 5.1 before NDL. */
-    setenv("SS4S_NDL_OPUS_REENCODE", app_configuration->surround_51_reencode ? "1" : "0", 1);
 #endif
 
     /* Rubylight paces video by its own route unless the client says it is on
      * Wi-Fi or behind a slower port. Unknown sends nothing: the host's default. */
     link_hint_t link;
+    net_watch_t net_watch = {.readable = false};
     if (link_hint_for_host(server->serverInfo.address, &link)) {
+        if (!net_watch_init(&net_watch, "/sys/class/net", link.ifname, SDL_GetTicks())) {
+            commons_log_info("Net", "%s: counters not readable, not watching it", link.ifname);
+        }
         session->config.stream.clientWireless = link.wireless;
         session->config.stream.clientLinkMbps = link.link_mbps;
         if (link.wireless) {
@@ -245,17 +301,29 @@ int session_worker(session_t *session) {
     SDL_LockMutex(session->mutex);
     while (!session->interrupted) {
         // Wait until interrupted
-        SDL_CondWait(session->cond, session->mutex);
+        if (SDL_CondWaitTimeout(session->cond, session->mutex, NET_WATCH_TICK_MS) == SDL_MUTEX_TIMEDOUT) {
+            SDL_UnlockMutex(session->mutex);
+            net_watch_tick(&net_watch);
+            SDL_LockMutex(session->mutex);
+        }
     }
     SDL_UnlockMutex(session->mutex);
+    net_watch_tick(&net_watch);
+    add_reason_after_network_loss(session, &net_watch);
     bus_pushevent(USER_STREAM_CLOSE, NULL, NULL);
 
     session_set_state(session, STREAMING_DISCONNECTING);
     LiStopConnection();
+    /* Its thread uses the same GS_CLIENT as the requests below. */
+    adaptive_bitrate_stop(session->abr, streaming_errno == GS_OK);
+    session->abr = NULL;
 
     if (session->quitapp) {
         commons_log_info("Session", "Sending app quit request ...");
-        gs_quit_app(client, server);
+        int quit_ret = pcmanager_quit_host_app(client, server);
+        if (quit_ret != GS_OK) {
+            commons_log_error("Session", "The app is still running on the host (error %d)", quit_ret);
+        }
     }
     worker_context_t update_ctx = {
             .app = app,

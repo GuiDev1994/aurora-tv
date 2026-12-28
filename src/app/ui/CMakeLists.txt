@@ -6,6 +6,7 @@ target_sources(moonlight-lib PRIVATE
         launcher/launcher.controller.c
         launcher/apps.controller.c
         launcher/add.dialog.c
+        launcher/game_settings.dialog.c
         launcher/pair.dialog.c
         launcher/appitem.view.c
         launcher/server.context_menu.c
@@ -14,6 +15,7 @@ target_sources(moonlight-lib PRIVATE
         streaming/streaming.view.c
         streaming/streaming.controller.c
         streaming/soft_keyboard.c
+        streaming/pacing_graph.c
         streaming/picture_film.c
         streaming/hints.c
         help/help.dialog.c
