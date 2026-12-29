@@ -48,7 +48,7 @@ void settings_sync_refresh_rate(app_settings_t *config) {
 }
 
 void settings_reconcile_refresh_rate(app_settings_t *config) {
-    if (!config) {
+    if (!config || config->exact_frame_rate) {
         return;
     }
 #if defined(TARGET_WEBOS)
@@ -203,6 +203,7 @@ void settings_initialize(app_settings_t *config, char *conf_dir) {
     config->home_key_to_host = false;
     config->block_tv_app_keys = false;
     config->frame_diag = false;
+    config->exact_frame_rate = false;
     /* Auto pairs audio with the video module (SMP/NDL). */
     set_string(&config->audio_backend, "auto");
     settings_apply_ntsc_preset_refresh(config, config->stream.fps);

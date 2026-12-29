@@ -180,6 +180,8 @@ typedef struct app_settings_t {
      * 0 = omit (host default frame pacing).
      */
     int client_refresh_rate_x100;
+    /** This stream's rate was chosen for the game, take it as it is. Never saved. */
+    bool exact_frame_rate;
     bool auto_adjust_bitrate;
     int abr_mode;
     /**

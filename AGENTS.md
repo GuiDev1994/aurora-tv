@@ -189,6 +189,18 @@ Cross-cutting mechanics worth knowing before touching anything:
   three times a second, always resumed by an I-frame, since 7-18 frames are withheld and that is past what the host can go back. It never blocks the feed: that is the RTP thread. Lowering the bitrate by itself
   through the host's `/bitrate` was tried and removed the same day at the user's request: it held 120 fps only from 246 down to 123 Mbps, and
   looked bad. 3584x2016 at 240 Mbps has no queue at all: the decoder's limit is about that many pixels per second.
+- **Decoder that dies** (ss4s `aurora_decode_stall.c`, NDL only): on 2026-12-29 an AV1 4K 120 stream on the C5 kept its sound and lost
+  the picture. The kernel log had `syntop_reset: reset vdec2 done` at that moment: LG's firmware reset the decoder core, no frame was shown
+  after it, and NDL went on accepting frames without an error. 12 frames in and none out for 0.3 s now asks the host for an IDR, and 0.7 s more
+  without a picture loads the player again inside the stream (HDR info sent again, first frame must be an IDR). The IDR was enough in the three
+  hangs seen since (picture back within about 0.35 s); the reload has not been needed by a real hang yet. It seems to have worked once (2026-12-29), when a test stopped the display: the picture came back by itself with a new player. Two of them were recorded:
+  1-2 frames inside until the moment it stopped, no queue cut in the 200 s before the first and none in that stream before the second, no lost
+  frame. So the queue guard, reference frame invalidation and the network are not the trigger; the cause is still unknown.
+- **AV1 colours that smear after minutes** (C5, 2026-12-29, Control 4K 120): chroma only, luma stays sharp, `error_blocks` 0, seen 180 s and
+  22000 P-frames after the last IDR with nothing lost. An IDR clears it, hence "Periodic decoder refresh" (20-30 s). Encoder or decoder: not known.
+- **What the AV1 stream looks like** (Vibepollo with NVENC, 2878 frame headers read from the TV's memory on 2026-12-29): every frame has two tiles, one above
+  the other, 1024 and 1136 lines high, which fits NVENC split frame encoding (two encoders side by side). LG's decoder reports one core for it. Whether the
+  tiles have to do with the hangs or the smeared colours is the next thing to test, by turning the split off on the PC.
 - **LG's player setup** (ss4s `aurora_player_setup.c`, NDL only): the player gives its decoder and sink a `resource-info` structure whose
   `hfr` and `max-frame-rate` come from the TV's codec table (`/etc/umediaserver/device_codec_capability_config.json`: AV1 60, H.265 120).
   For AV1 above 60 fps they are changed on their way in, by wrapping the class's `set_property`. AV1 is confirmed on the C5 (2026-12-28,
@@ -239,7 +251,8 @@ Cross-cutting mechanics worth knowing before touching anything:
   and cancels a second time if not; use it rather than `gs_quit_app`. Choosing another game while one runs asks first
   (`launcher_start_game`), then quits and starts the new one from `quitgame_cb`.
 - **Settings of one game** (`profile/game_settings.c`, game options menu → "Stream settings"): resolution, frame rate, bitrate and codec,
-  each either its own or "Default". They live in `games.ini`, one `[<host uuid>_<app id>]` section per game with only the keys it sets.
+  each either its own or "Default". They live in `games.ini`, one `[<host uuid>_<app id>]` section per game with only the keys it sets. `fps` takes decimals (`119.89`) and is used as it is, past the 120 fps limit of the general
+  setting too (`exact_frame_rate`); the dialog's list has the general rate in it when that is not a preset, and "Custom FPS" types any from 10 to 240.
   `app_session_begin` applies them to a copy of the settings for that stream, so `app_configuration` keeps the general ones: stream code that
   needs the real codec, size or fps must read `session->config.stream`. The ID is the host's, and Sunshine-family hosts may change it when the
   app's name or cover changes; the game then follows the general settings again.
@@ -419,6 +432,23 @@ drops are real and fixable but are not what they notice. The panel is not runnin
 likely reason is the phase between arrival and vsync, which a matched rate freezes at whatever the connection got.
 The PC was even in that log ("host" odd 0-1 while panning), so it is not the first suspect. Not yet known: whether the
 user feels the difference between a session with and without drops. Check that before writing a phase control.
+**Panel sync, tried and removed (2026-12-29):** `DE2VSYNC` in `/proc/interrupts` is readable by the app's user inside its jail, so the panel's real
+refreshes can be followed without root. Decoded frames were held on the decoder's output pad until just after a refresh, never two for one. Dropped frames
+went from 13.5 a minute to 0-3, but the wait was 6-7.5 ms on average, decode time p95 went from 8 to 25-29 ms, and the user saw it as worse.
+**Why frames are dropped or repeated at all:** LG's driver runs the panel up to 0.19% away from the stream's rate, one way or the other for a whole
+connection. `/proc/lxvo/vdisp/vsync` shows `phase_shift` stuck at 430 or -430 (`intv` 225206) with a `next_phase_shift` that looks like garbage. With
+119.89 asked, one connection had the panel at 119.66 (13.5 drops a minute, no repeats) and the next at 120.12 (no drops, 15 repeats). Asking the PC for 119.66 on a
+119.89 panel does not fix it for good: the panel takes its rate from the stream, so the pull follows. That run had 1.5 drops a minute, and the user still saw the
+same pan microstutter. So drops and repeats are not what they notice. The stream had no repeated pictures either (24000 frames, none much smaller or
+less compressed than its neighbours).
+**Panel locked to the stream, tried and removed (2026-12-29):** the pull above has a known cause. LG's driver lines the panel up with
+(picture's time stamp - TV clock) * 300, 32 bits, 0.19% at a time; the player marks every picture as having no stamp, so the stamp counts from 0
+and the target is hours away, in a direction that depends on the moment the video starts (checked against several starts). Cure, without root: export
+`lxvo_write_picture` from the executable (the sink finds it before liblxv's), and for every picture clear bit 0 at offset 172 of the handle and pass the TV
+clock (ioctl 0x80087601, 90 kHz) as the stamp in ns, with `lxvo_set_basetime2(vo, now, now)` at the first one. Then ioctl 0x761b with 0 (the driver matches by
+stamp; the pull ends within about 4 s) and, after that, 0x761b with 1 (one picture per refresh, queued, none dropped). Without stamps, 0 stops the picture.
+Over 50 s of panning (Control, AV1 4K 119.89): panel 119.915, 0 drops, about 6 repeats a minute, queue about 1, decode time unchanged. **The user saw the
+same pan microstutter.** The 0 and 1 steps were sent by hand from a root script, never from the app. So matching panel and stream rates is not the cure: don't rebuild this for the microstutter.
 `RQ=-1` in the "live" log line only means `ndl-webos5` does not implement `GetVideoRenderQueueLength`. Up to v1.7.0
 "D" there (and "Decoder latency") was queue length times frame interval, not decode time.
 
@@ -433,7 +463,8 @@ even then. ss4s `ndl-webos5` advertises `maxBitrate` 95 Mbps on high-end SoCs, a
 3692×2076 ("3.7K") was in the resolution list for a while in 2026-12 and was removed: longer use on
 the C5 at 120 fps showed the high delay too. 3584×2016 ("3.6K") is the limit there.
 
-"Periodic decoder refresh (HEVC)" (`idr_refresh_interval_ms`, off by default) hitches by itself: on
+"Periodic decoder refresh" (`idr_refresh_interval_ms`, off by default, any codec since 2026-12-29: a user needs it in AV1, where Crash
+Nitro Fueled ends up corrupted after a while, cause not found; it already did in HEVC or before 1.8.0, so AV1 reference frame invalidation did not start it) hitches by itself: on
 the C5 at 10 s the "Pacing" line after the IDR showed host gaps up to 16.7–21.9 ms and 117–118 fps
 in two of three cases. Check it is off before reading a pacing log.
 
@@ -468,6 +499,12 @@ Within that game movement and bitrate both count, but the picture counts most: C
 decode at a steady 120 fps with no queue and no cuts. Why an 80 KB frame of one game costs more than a 135 KB one of another is not known.
 HEVC took far more: 111 fps at 4K with 246 Mbps, and no
 queue at 3584x2016 with 240. For heavy games HEVC at 3584x2016 is the better choice; another game ran AV1 4K at 183 Mbps for 20 minutes with no queue.
+Sweep on the C5 (2026-12-29, Control turning the camera non-stop, 119.89 Hz HDR, 40 s each, set bitrates, game checked full screen):
+AV1 4K holds 220 Mbps (9.0 ms) and queues at 240; AV1 3584x2016 holds 220 and queues at 260; AV1 2560x1440 holds 260 and queues at 320. HEVC 4K
+holds 180 (13.0 ms) and queues at 260; HEVC 3584x2016 holds 260 (13.7 ms); HEVC 2560x1440 held 400. HEVC uses about 70-80% of the set bitrate here, AV1 about
+94%. Near 300 Mbps on the wire packets are lost, whatever the codec. 4 minutes each: AV1 4K 180 clean (7.7 ms); AV1 4K 200 had one decoder hang,
+recovered in 0.32 s by the IDR. Two tiles or one made no difference to AV1's decode time at 2560x1440. A game that shrank for a lower resolution stays small
+when the stream goes back to 4K, with black around it, which makes every number too good: look at a screenshot of each run.
 To measure: `/proc/lxvdec/last_created/status` (root) has `frame_decoded`, `cpb_write`, `cpb_read` and `cpb_data`.
 
 ## Submodule / dependency notes

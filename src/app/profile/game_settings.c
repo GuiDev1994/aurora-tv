@@ -65,7 +65,7 @@ static int games_parse(void *userdata, const char *section, const char *name, co
     } else if (strcmp(name, "height") == 0) {
         entry->settings.height = number;
     } else if (strcmp(name, "fps") == 0) {
-        entry->settings.fps = number;
+        entry->settings.fps_x100 = game_settings_parse_fps(value);
     } else if (strcmp(name, "bitrate") == 0) {
         entry->settings.bitrate = number > SETTINGS_BITRATE_MAX_KBPS ? SETTINGS_BITRATE_MAX_KBPS : number;
     } else if (strcmp(name, "codec") == 0) {
@@ -91,8 +91,10 @@ static bool games_save(void) {
             ini_write_int(fp, "width", s->width);
             ini_write_int(fp, "height", s->height);
         }
-        if (s->fps > 0) {
-            ini_write_int(fp, "fps", s->fps);
+        if (s->fps_x100 > 0) {
+            char fps[16];
+            game_settings_format_fps(s->fps_x100, fps, sizeof(fps));
+            ini_write_string(fp, "fps", fps);
         }
         if (s->bitrate > 0) {
             ini_write_int(fp, "bitrate", s->bitrate);
@@ -144,7 +146,7 @@ bool game_settings_set(const char *host, int app_id, const game_settings_t *sett
 }
 
 bool game_settings_is_default(const game_settings_t *settings) {
-    return (settings->width <= 0 || settings->height <= 0) && settings->fps <= 0 && settings->bitrate <= 0 &&
+    return (settings->width <= 0 || settings->height <= 0) && settings->fps_x100 <= 0 && settings->bitrate <= 0 &&
            settings->codec == GAME_CODEC_DEFAULT;
 }
 
@@ -153,10 +155,11 @@ void game_settings_apply(const game_settings_t *settings, app_settings_t *config
         config->stream.width = settings->width;
         config->stream.height = settings->height;
     }
-    if (settings->fps > 0 && settings->fps != config->stream.fps) {
-        config->stream.fps = settings->fps;
-        /* The exact rate belongs to the general frame rate. */
-        config->client_refresh_rate_x100 = 0;
+    if (settings->fps_x100 > 0) {
+        /* Rounded as the hosts do, or they ignore the exact rate. */
+        config->stream.fps = (settings->fps_x100 + 50) / 100;
+        config->client_refresh_rate_x100 = settings->fps_x100 % 100 != 0 ? settings->fps_x100 : 0;
+        config->exact_frame_rate = true;
     }
     if (settings->bitrate > 0) {
         config->stream.bitrate = settings->bitrate;
@@ -167,14 +170,37 @@ void game_settings_apply(const game_settings_t *settings, app_settings_t *config
     }
 }
 
+int game_settings_parse_fps(const char *text) {
+    char *end;
+    const double fps = strtod(text, &end);
+    if (end == text || !(fps > 0)) {
+        return 0;
+    }
+    if (fps * 100 >= GAME_FPS_MAX_X100) {
+        return GAME_FPS_MAX_X100;
+    }
+    const int x100 = (int) (fps * 100 + 0.5);
+    return x100 < GAME_FPS_MIN_X100 ? GAME_FPS_MIN_X100 : x100;
+}
+
+void game_settings_format_fps(int fps_x100, char *out, size_t len) {
+    if (fps_x100 % 100 == 0) {
+        snprintf(out, len, "%d", fps_x100 / 100);
+    } else {
+        snprintf(out, len, "%d.%02d", fps_x100 / 100, fps_x100 % 100);
+    }
+}
+
 void game_settings_summary(const game_settings_t *settings, char *out, size_t len) {
     char parts[4][24];
     int count = 0;
     if (settings->width > 0 && settings->height > 0) {
         snprintf(parts[count++], sizeof(parts[0]), "%d x %d", settings->width, settings->height);
     }
-    if (settings->fps > 0) {
-        snprintf(parts[count++], sizeof(parts[0]), "%d FPS", settings->fps);
+    if (settings->fps_x100 > 0) {
+        char fps[16];
+        game_settings_format_fps(settings->fps_x100, fps, sizeof(fps));
+        snprintf(parts[count++], sizeof(parts[0]), "%s FPS", fps);
     }
     if (settings->bitrate > 0) {
         snprintf(parts[count++], sizeof(parts[0]), "%d Mbps", settings->bitrate / 1000);

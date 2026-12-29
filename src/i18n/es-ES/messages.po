@@ -785,8 +785,8 @@ msgid "HEVC sliced frames"
 msgstr "Fotogramas HEVC divididos (slices)"
 
 #: src/app/ui/settings/panes/experimental.pane.c:129
-msgid "Periodic decoder refresh (HEVC)"
-msgstr "Refresco periódico del decodificador (HEVC)"
+msgid "Periodic decoder refresh"
+msgstr "Refresco periódico del decodificador"
 
 #: src/app/ui/settings/panes/experimental.pane.c:143
 #: src/app/ui/settings/panes/experimental.pane.c:278
@@ -1495,3 +1495,7 @@ msgstr "Usar los ajustes generales"
 #: src/app/ui/launcher/game_settings.dialog.c
 msgid "Used the next time you start or resume this game. Left and right change a value."
 msgstr "Se aplica la próxima vez que inicie o reanude este juego. Izquierda y derecha cambian el valor."
+
+#: src/app/ui/launcher/game_settings.dialog.c
+msgid "Frames beyond what the TV shows, about 120 a second, are dropped."
+msgstr "Los fotogramas que superan lo que muestra el televisor, unos 120 por segundo, se descartan."

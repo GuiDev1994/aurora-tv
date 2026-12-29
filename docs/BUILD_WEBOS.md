@@ -208,7 +208,7 @@ The buildroot-nc4 SDK includes pbnjson_c, PmLogLib, webosi18n, etc. If something
 
 ### HEVC artifact drift (long sessions)
 
-If blockiness or color smearing builds up over time with **H.265** streams, try **Settings → Video → Periodic decoder refresh (HEVC)** (interval 10–30 s). This only applies when HEVC is active; it has no effect on H.264-only streams.
+If blockiness or color smearing builds up over time (seen with HEVC and AV1), try **Settings → Experimental → Periodic decoder refresh** (interval 10–30 s). It works with every codec.
 
 ### Streaming over Tailscale
 

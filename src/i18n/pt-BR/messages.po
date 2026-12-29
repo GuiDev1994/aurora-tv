@@ -439,7 +439,7 @@ msgstr "Controle"
 #: src/app/ui/settings/panes/input.pane.c:70
 #: src/app/ui/settings/panes/input.pane.c:111
 msgid "Analog stick deadzone"
-msgstr ""
+msgstr "Zona morta dos analógicos"
 
 #: src/app/ui/settings/panes/input.pane.c:74
 msgid "Note: Some games can enforce a larger deadzone than what Moonlight is configured to use."
@@ -492,8 +492,8 @@ msgid "H265 usually has better graphics, and supports HDR."
 msgstr "H.265 geralmente tem melhor qualidade gráfica e suporta HDR."
 
 #: src/app/ui/settings/panes/video.pane.c
-msgid "Periodic decoder refresh (HEVC)"
-msgstr "Atualização periódica do decoder (HEVC)"
+msgid "Periodic decoder refresh"
+msgstr "Atualização periódica do decoder"
 
 #: src/app/ui/settings/panes/video.pane.c
 msgid ""
@@ -1278,3 +1278,677 @@ msgstr "Usar a configuração geral"
 #: src/app/ui/launcher/game_settings.dialog.c
 msgid "Used the next time you start or resume this game. Left and right change a value."
 msgstr "Vale na próxima vez que você iniciar ou retomar este jogo. Esquerda e direita mudam o valor."
+
+#: src/app/backend/backend_gs.c
+msgid "Failed to generate client info"
+msgstr "Falha ao gerar as informações do cliente"
+
+#: src/app/backend/backend_gs.c
+#, c-format
+msgid "Please turn off and unplug to completely restart the TV.\n\nDetails: %s"
+msgstr "Desligue a TV e tire-a da tomada para reiniciá-la por completo.\n\nDetalhes: %s"
+
+#: src/app/backend/backend_gs.c
+msgid "Failed to initialize client"
+msgstr "Falha ao iniciar o cliente"
+
+#: src/app/backend/backend_gs.c
+#, c-format
+msgid "Please try uninstalling and reinstalling the app.\n\nDetails: %s"
+msgstr "Tente desinstalar e instalar o aplicativo novamente.\n\nDetalhes: %s"
+
+#: src/app/stream/session.c
+msgid "Video pipeline stalled"
+msgstr "O vídeo parou de avançar"
+
+#: src/app/stream/session.c
+msgid "Network error happened"
+msgstr "Ocorreu um erro de rede"
+
+#: src/app/stream/session.c
+msgid "Decoder reported error"
+msgstr "O decodificador informou um erro"
+
+#: src/app/stream/session.c
+msgid "Error occurred while in streaming"
+msgstr "Ocorreu um erro durante a transmissão"
+
+#: src/app/stream/session.c
+#, c-format
+msgid "Reason from the PC: %s"
+msgstr "Motivo informado pelo PC: %s"
+
+#: src/app/stream/session_worker.c
+#, c-format
+msgid "Failed to launch session: %s (code %d)"
+msgstr "Falha ao iniciar a sessão: %s (código %d)"
+
+#: src/app/stream/session_worker.c
+#, c-format
+msgid "Failed to launch session: gamestream returned %d"
+msgstr "Falha ao iniciar a sessão: o gamestream retornou %d"
+
+#: src/app/stream/session_worker.c
+msgid "Unsupported video codec."
+msgstr "Codec de vídeo não suportado."
+
+#: src/app/stream/session_worker.c
+msgid "Failed to open video decoder."
+msgstr "Falha ao abrir o decodificador de vídeo."
+
+#: src/app/stream/session_worker.c
+msgid "Unsupported audio codec."
+msgstr "Codec de áudio não suportado."
+
+#: src/app/stream/session_worker.c
+msgid "Failed to open audio backend."
+msgstr "Falha ao abrir o backend de áudio."
+
+#: src/app/stream/session_worker.c
+#, c-format
+msgid "Failed to start connection: Limelight returned %d (%s)"
+msgstr "Falha ao iniciar a conexão: o Limelight retornou %d (%s)"
+
+#: src/app/stream/session_worker_embedded.c
+#, c-format
+msgid "Failed to start embedded session: %s"
+msgstr "Falha ao iniciar a sessão do moonlight-embedded: %s"
+
+#: src/app/stream/session_worker_embedded.c
+#, c-format
+msgid "moonlight-embedded exited with signal %d.\nLast output: %s"
+msgstr "O moonlight-embedded foi encerrado com o sinal %d.\nÚltima saída: %s"
+
+#: src/app/stream/session_worker_embedded.c
+#, c-format
+msgid "moonlight-embedded exited with code %d.\nLast output: %s"
+msgstr "O moonlight-embedded foi encerrado com o código %d.\nÚltima saída: %s"
+
+#: src/app/stream/session_worker_embedded.c
+#, c-format
+msgid "moonlight-embedded exited with unknown status %d.\nLast output: %s"
+msgstr "O moonlight-embedded foi encerrado com o status desconhecido %d.\nÚltima saída: %s"
+
+#: src/app/stream/audio/session_audio.c
+msgid "Unknown"
+msgstr "Desconhecido"
+
+#: src/app/stream/connection/session_connnection.c
+#, c-format
+msgid "Connection terminated, errorCode = 0x%x"
+msgstr "Conexão encerrada, código do erro = 0x%x"
+
+#: src/app/stream/connection/session_connnection.c
+#, c-format
+msgid "Connection failed at stage %d (%s), errorCode = %d (%s)"
+msgstr "A conexão falhou na etapa %d (%s), código do erro = %d (%s)"
+
+#: src/app/ui/root.c
+msgid "Assertion failure"
+msgstr "Falha interna"
+
+#: src/app/ui/root.c
+msgid "The PC ended the stream"
+msgstr "O PC encerrou a transmissão"
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "Report battery to host"
+msgstr "Informar a bateria ao PC"
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "Testing: every button goes to the test. Hold B for a second to stop."
+msgstr "Testando: todos os botões vão para o teste. Segure B por um segundo para parar."
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "Hold to stop the test"
+msgstr "Segure para parar o teste"
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "No gamepad connected. Connect one, or press a button on it."
+msgstr "Nenhum controle conectado. Conecte um ou aperte um botão nele."
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "yes"
+msgstr "sim"
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "no"
+msgstr "não"
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "Model"
+msgstr "Modelo"
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "Battery"
+msgstr "Bateria"
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "Rumble"
+msgstr "Vibração"
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "Trigger rumble"
+msgstr "Vibração dos gatilhos"
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "Light bar"
+msgstr "Barra de luz"
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "Gyroscope"
+msgstr "Giroscópio"
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "Accelerometer"
+msgstr "Acelerômetro"
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "Touchpad"
+msgstr "Touchpad"
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "Rumble sent. If nothing moved, the pad ignored it."
+msgstr "Vibração enviada. Se nada vibrou, o controle a ignorou."
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "SDL refused the rumble"
+msgstr "O SDL recusou a vibração"
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "Trigger rumble sent."
+msgstr "Vibração dos gatilhos enviada."
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "This gamepad has no trigger rumble."
+msgstr "Este controle não tem vibração nos gatilhos."
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "trigger rumble"
+msgstr "vibração dos gatilhos"
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "Hold to exit"
+msgstr "Segure para sair"
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "ABXY swapped"
+msgstr "ABXY invertidos"
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "ABXY as printed"
+msgstr "ABXY como no controle"
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "wired"
+msgstr "com fio"
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "unknown"
+msgstr "desconhecida"
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "empty"
+msgstr "vazia"
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "low"
+msgstr "baixa"
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "medium"
+msgstr "média"
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "full"
+msgstr "cheia"
+
+#: src/app/ui/help/help.dialog.c
+msgid "Product"
+msgstr "Produto"
+
+#: src/app/ui/help/help.dialog.c
+msgid "NVIDIA GameStream Client, for LG webOS TV."
+msgstr "Cliente NVIDIA GameStream para TVs LG webOS."
+
+#: src/app/ui/help/help.dialog.c
+msgid "Not available"
+msgstr "Não disponível"
+
+#: src/app/ui/launcher/apps.controller.c
+#, c-format
+msgid "ID: %d\nSupport HDR: %s"
+msgstr "ID: %d\nSuporta HDR: %s"
+
+#: src/app/ui/launcher/apps.controller.c
+msgid "Yes"
+msgstr "Sim"
+
+#: src/app/ui/launcher/apps.controller.c
+msgid "No"
+msgstr "Não"
+
+#: src/app/ui/launcher/launcher.controller.c
+msgid "Streaming can't work without a valid decoder.\n(If your device supports moonlight-embedded, install it and Aurora will use it automatically.)"
+msgstr "A transmissão não funciona sem um decodificador válido.\n(Se o seu aparelho suporta o moonlight-embedded, instale-o e o Aurora o usará automaticamente.)"
+
+#: src/app/ui/launcher/server.context_menu.c
+msgid "Wake settings"
+msgstr "Configurações do Wake"
+
+#: src/app/ui/launcher/server.context_menu.c
+msgid "Test connection speed"
+msgstr "Testar a velocidade da conexão"
+
+#: src/app/ui/launcher/server.context_menu.c
+msgid "Restart PC"
+msgstr "Reiniciar o PC"
+
+#: src/app/ui/launcher/server.context_menu.c
+msgid "Shut down PC"
+msgstr "Desligar o PC"
+
+#: src/app/ui/launcher/server.context_menu.c
+msgid "YES"
+msgstr "SIM"
+
+#: src/app/ui/launcher/server.context_menu.c
+msgid "NO"
+msgstr "NÃO"
+
+#: src/app/ui/launcher/server.context_menu.c
+msgid "Testing connection speed..."
+msgstr "Testando a velocidade da conexão..."
+
+#: src/app/ui/launcher/server.context_menu.c
+msgid "Keep"
+msgstr "Manter"
+
+#: src/app/ui/launcher/server.context_menu.c
+msgid "Lower bitrate"
+msgstr "Reduzir o bitrate"
+
+#: src/app/ui/launcher/server.context_menu.c
+msgid "Stop streaming from this PC before testing the connection speed."
+msgstr "Pare a transmissão deste PC antes de testar a velocidade da conexão."
+
+#: src/app/ui/launcher/server.context_menu.c
+#, c-format
+msgid "Test again in %d s."
+msgstr "Teste novamente em %d s."
+
+#: src/app/ui/launcher/server.context_menu.c
+#, c-format
+msgid "Connection speed test failed.\n\nDetails: %s"
+msgstr "O teste de velocidade da conexão falhou.\n\nDetalhes: %s"
+
+#: src/app/ui/launcher/server.context_menu.c
+#, c-format
+msgid "Connection speed: %d Mbps\nBitrate: %d Mbps\n\nThis connection may not carry that bitrate. Suggested: %d Mbps"
+msgstr "Velocidade da conexão: %d Mbps\nBitrate: %d Mbps\n\nEsta conexão pode não suportar esse bitrate. Sugerido: %d Mbps"
+
+#: src/app/ui/launcher/server.context_menu.c
+#, c-format
+msgid "Connection speed: %d Mbps\nBitrate: %d Mbps\n\nThis connection can carry that bitrate."
+msgstr "Velocidade da conexão: %d Mbps\nBitrate: %d Mbps\n\nEsta conexão suporta esse bitrate."
+
+#: src/app/ui/launcher/server.context_menu.c
+msgid "Checking the PC..."
+msgstr "Verificando o PC..."
+
+#: src/app/ui/launcher/server.context_menu.c
+msgid "Update Rubylight on this PC to restart or shut it down from Aurora."
+msgstr "Atualize o Rubylight neste PC para reiniciá-lo ou desligá-lo pelo Aurora."
+
+#: src/app/ui/launcher/server.context_menu.c
+msgid "The PC did not answer."
+msgstr "O PC não respondeu."
+
+#: src/app/ui/launcher/server.context_menu.c
+msgid "Restart"
+msgstr "Reiniciar"
+
+#: src/app/ui/launcher/server.context_menu.c
+msgid "Shut down"
+msgstr "Desligar"
+
+#: src/app/ui/launcher/server.context_menu.c
+msgid "Restart the PC now? A program with unsaved work on it can stop the restart."
+msgstr "Reiniciar o PC agora? Um programa com trabalho não salvo pode impedir a reinicialização."
+
+#: src/app/ui/launcher/server.context_menu.c
+msgid "Shut down the PC now? A program with unsaved work on it can stop the shutdown."
+msgstr "Desligar o PC agora? Um programa com trabalho não salvo pode impedir o desligamento."
+
+#: src/app/ui/launcher/server.context_menu.c
+msgid "Shut down the PC now? A program with unsaved work on it can stop the shutdown.\n\nThe PC has no wired network ready to wake it, so Aurora may not be able to turn it on again."
+msgstr "Desligar o PC agora? Um programa com trabalho não salvo pode impedir o desligamento.\n\nO PC não tem uma rede com fio pronta para acordá-lo, então o Aurora pode não conseguir ligá-lo novamente."
+
+#: src/app/ui/launcher/server.context_menu.c
+msgid "Restarting the PC..."
+msgstr "Reiniciando o PC..."
+
+#: src/app/ui/launcher/server.context_menu.c
+msgid "Shutting down the PC..."
+msgstr "Desligando o PC..."
+
+#: src/app/ui/launcher/server.context_menu.c
+msgid "The PC is restarting."
+msgstr "O PC está reiniciando."
+
+#: src/app/ui/launcher/server.context_menu.c
+msgid "The PC is shutting down."
+msgstr "O PC está desligando."
+
+#: src/app/ui/launcher/server.context_menu.c
+msgid "Wake method"
+msgstr "Método do Wake"
+
+#: src/app/ui/launcher/server.context_menu.c
+msgid "HTTP wake URL"
+msgstr "URL HTTP do Wake"
+
+#: src/app/ui/launcher/server.popup.c
+msgid "No paired computers yet. Use the \"+\" button on the top bar to add one."
+msgstr "Nenhum computador pareado ainda. Use o botão \"+\" na barra superior para adicionar um."
+
+#: src/app/ui/settings/settings.controller.c
+msgid "Host"
+msgstr "Host"
+
+#: src/app/ui/settings/settings.controller.c
+msgid "Experimental"
+msgstr "Experimental"
+
+#: src/app/ui/settings/panes/basic.pane.c
+msgid "HEVC"
+msgstr "HEVC"
+
+#: src/app/ui/settings/panes/basic.pane.c
+msgid "AV1"
+msgstr "AV1"
+
+#: src/app/ui/settings/panes/basic.pane.c
+msgid "10-bit SDR"
+msgstr "SDR de 10 bits"
+
+#: src/app/ui/settings/panes/basic.pane.c
+msgid "Audio"
+msgstr "Áudio"
+
+#: src/app/ui/settings/panes/basic.pane.c
+msgid "Game grid"
+msgstr "Grade de jogos"
+
+#: src/app/ui/settings/panes/experimental.pane.c
+msgid "Balanced"
+msgstr "Equilibrado"
+
+#: src/app/ui/settings/panes/experimental.pane.c
+msgid "Quality"
+msgstr "Qualidade"
+
+#: src/app/ui/settings/panes/experimental.pane.c
+msgid "Low latency"
+msgstr "Baixa latência"
+
+#: src/app/ui/settings/panes/experimental.pane.c
+msgid "Show logs"
+msgstr "Mostrar logs"
+
+#: src/app/ui/settings/panes/experimental.pane.c
+msgid "Game mode"
+msgstr "Modo de jogo"
+
+#: src/app/ui/settings/panes/experimental.pane.c
+msgid "Video"
+msgstr "Vídeo"
+
+#: src/app/ui/settings/panes/experimental.pane.c
+msgid "Full range YUV (SDR only)"
+msgstr "YUV de faixa completa (só SDR)"
+
+#: src/app/ui/settings/panes/experimental.pane.c
+msgid "HEVC sliced frames"
+msgstr "Quadros HEVC em fatias"
+
+#: src/app/ui/settings/panes/experimental.pane.c
+msgid "Refresh interval"
+msgstr "Intervalo de atualização"
+
+#: src/app/ui/settings/panes/experimental.pane.c
+msgid "Frame timing log"
+msgstr "Log do ritmo dos quadros"
+
+#: src/app/ui/settings/panes/experimental.pane.c
+msgid "Writes one line a second to the on-screen log saying where frame spacing goes uneven: on the PC, on the network, or in the TV's decoder."
+msgstr "Escreve uma linha por segundo no log na tela dizendo onde o ritmo dos quadros fica irregular: no PC, na rede ou no decodificador da TV."
+
+#: src/app/ui/settings/panes/experimental.pane.c
+msgid "Adaptive bitrate"
+msgstr "Bitrate adaptativo"
+
+#: src/app/ui/settings/panes/experimental.pane.c
+msgid "Profile"
+msgstr "Perfil"
+
+#: src/app/ui/settings/panes/experimental.pane.c
+msgid "Rubylight hosts adapt the bitrate themselves, so it stays off with them."
+msgstr "Hosts Rubylight adaptam o bitrate sozinhos, então com eles esta opção fica desligada."
+
+#: src/app/ui/settings/panes/experimental.pane.c
+msgid "Reset"
+msgstr "Redefinir"
+
+#: src/app/ui/settings/panes/experimental.pane.c
+msgid "Reset all settings to defaults"
+msgstr "Restaurar todas as configurações padrão"
+
+#: src/app/ui/settings/panes/experimental.pane.c
+msgid "Reset settings"
+msgstr "Redefinir configurações"
+
+#: src/app/ui/settings/panes/experimental.pane.c
+msgid "Restore all settings to defaults? Pairing is kept. You must reconnect the stream."
+msgstr "Restaurar todas as configurações padrão? O pareamento é mantido. É preciso reconectar a transmissão."
+
+#: src/app/ui/settings/panes/host.pane.c
+msgid "Optimize for streaming (SOPS)"
+msgstr "Otimizar para transmissão (SOPS)"
+
+#: src/app/ui/settings/panes/host.pane.c
+msgid "Mute PC while streaming"
+msgstr "Silenciar o PC durante a transmissão"
+
+#: src/app/ui/settings/panes/host.pane.c
+msgid "Quit the game when the stream ends"
+msgstr "Fechar o jogo ao encerrar a transmissão"
+
+#: src/app/ui/settings/panes/host.pane.c
+msgid "Resume a running game automatically"
+msgstr "Retomar automaticamente um jogo aberto"
+
+#: src/app/ui/settings/panes/host.pane.c
+msgid "Stats overlay on start"
+msgstr "Mostrar estatísticas ao iniciar"
+
+#: src/app/ui/settings/panes/host.pane.c
+msgid "Micro"
+msgstr "Micro"
+
+#: src/app/ui/settings/panes/host.pane.c
+msgid "Top left"
+msgstr "Superior esquerdo"
+
+#: src/app/ui/settings/panes/host.pane.c
+msgid "Top"
+msgstr "Superior"
+
+#: src/app/ui/settings/panes/host.pane.c
+msgid "Top right"
+msgstr "Superior direito"
+
+#: src/app/ui/settings/panes/host.pane.c
+msgid "Bottom left"
+msgstr "Inferior esquerdo"
+
+#: src/app/ui/settings/panes/host.pane.c
+msgid "Bottom"
+msgstr "Inferior"
+
+#: src/app/ui/settings/panes/host.pane.c
+msgid "Bottom right"
+msgstr "Inferior direito"
+
+#: src/app/ui/settings/panes/host.pane.c
+msgid "Statistics position"
+msgstr "Posição das estatísticas"
+
+#: src/app/ui/settings/panes/input.pane.c
+msgid "Send as touchpad"
+msgstr "Enviar como touchpad"
+
+#: src/app/ui/settings/panes/input.pane.c
+msgid "Send as mouse"
+msgstr "Enviar como mouse"
+
+#: src/app/ui/settings/panes/input.pane.c
+msgid "Controller layout, the controller type the PC sees, ABXY, deadzone, and a live test of every button, stick, trigger, sensor and rumble."
+msgstr "Layout do controle, tipo de controle que o PC vê, ABXY, zona morta e um teste ao vivo de botões, analógicos, gatilhos, sensores e vibração."
+
+#: src/app/ui/settings/panes/input.pane.c
+msgid "Gamepad touchpad"
+msgstr "Touchpad do controle"
+
+#: src/app/ui/settings/panes/input.pane.c
+msgid "Mode"
+msgstr "Modo"
+
+#: src/app/ui/settings/panes/input.pane.c
+msgid "Pointer speed"
+msgstr "Velocidade do ponteiro"
+
+#: src/app/ui/settings/panes/input.pane.c
+msgid "Multi-touch gestures"
+msgstr "Gestos com vários dedos"
+
+#: src/app/ui/settings/panes/input.pane.c
+msgid "Natural scrolling"
+msgstr "Rolagem natural"
+
+#: src/app/ui/settings/panes/pref_fps.c
+#, c-format
+msgid "%d FPS"
+msgstr "%d FPS"
+
+#: src/app/ui/settings/panes/pref_fps.c
+msgid "Custom FPS"
+msgstr "FPS personalizado"
+
+#: src/app/ui/settings/panes/pref_fps.c
+#, c-format
+msgid "%.2f FPS (Custom)"
+msgstr "%.2f FPS (Outro)"
+
+#: src/app/ui/settings/panes/pref_fps.c
+#, c-format
+msgid "%d FPS (Custom)"
+msgstr "%d FPS (Outro)"
+
+#: src/app/ui/settings/panes/pref_fps.c
+#, c-format
+msgid "Enter a custom framerate (%d-%d FPS):"
+msgstr "Digite uma taxa de quadros (%d-%d FPS):"
+
+#: src/app/ui/settings/panes/pref_res.c
+msgid "Native"
+msgstr "Nativa"
+
+#: src/app/ui/settings/panes/pref_res.c
+msgid "Custom Resolution"
+msgstr "Resolução personalizada"
+
+#: src/app/ui/settings/panes/pref_res.c
+#, c-format
+msgid "%d * %d (Custom)"
+msgstr "%d * %d (Outra)"
+
+#: src/app/ui/settings/panes/pref_res.c
+msgid "Enter a custom resolution:"
+msgstr "Digite uma resolução:"
+
+#: src/app/ui/streaming/picture_film.c
+msgid "Picture calibration"
+msgstr "Calibração de imagem"
+
+#: src/app/ui/streaming/picture_film.c
+msgid "Brightness: all but the first box just visible"
+msgstr "Brilho: só o primeiro quadro não deve aparecer"
+
+#: src/app/ui/streaming/picture_film.c
+msgid "Contrast: all but the last box just visible"
+msgstr "Contraste: só o último quadro não deve aparecer"
+
+#: src/app/ui/streaming/picture_film.c
+msgid "Gray ramp and colors"
+msgstr "Escala de cinza e cores"
+
+#: src/app/ui/streaming/picture_film.c
+msgid "Applied by a film over the video. The pattern shows its effect."
+msgstr "Aplicada por uma película sobre o vídeo. O padrão mostra o efeito."
+
+#: src/app/ui/streaming/picture_film.c
+msgid "The film can only lower contrast and saturation: raising them needs the TV method."
+msgstr "A película só reduz contraste e saturação: para aumentar, use o método da TV."
+
+#: src/app/ui/streaming/picture_film.c
+msgid "Applied to the TV's picture settings (root). Judge it on the game."
+msgstr "Aplicada às configurações de imagem da TV (root). Avalie pelo jogo."
+
+#: src/app/ui/streaming/picture_film.c
+msgid "Applied to the TV's picture settings. Judge it on the game."
+msgstr "Aplicada às configurações de imagem da TV. Avalie pelo jogo."
+
+#: src/app/ui/streaming/picture_film.c
+msgid "Allow Aurora on the TV's prompt to change its picture settings."
+msgstr "Autorize o Aurora no aviso da TV para alterar as configurações de imagem."
+
+#: src/app/ui/streaming/picture_film.c
+msgid "Connecting to the TV's picture settings..."
+msgstr "Conectando às configurações de imagem da TV..."
+
+#: src/app/ui/streaming/picture_film.c
+msgid "The TV refused its picture settings. Use the film method."
+msgstr "A TV recusou a mudança de imagem. Use o método da película."
+
+#: src/app/ui/streaming/picture_film.c
+msgid "Change a value to apply it to the TV's picture settings."
+msgstr "Mude um valor para aplicá-lo às configurações de imagem da TV."
+
+#: src/app/ui/streaming/streaming.controller.c
+msgid "Picture calibration method"
+msgstr "Método de calibração"
+
+#: src/app/ui/streaming/streaming.controller.c
+msgid "TV picture settings"
+msgstr "Imagem da TV"
+
+#: src/app/ui/streaming/streaming.controller.c
+msgid "Film over the video"
+msgstr "Película sobre o vídeo"
+
+#: src/app/ui/streaming/streaming.view.c
+msgid "Host processing latency"
+msgstr "Latência do host"
+
+#: src/app/ui/streaming/streaming.view.c
+msgid "Decoder latency"
+msgstr "Latência do decoder"
+
+#: src/app/ui/streaming/streaming.view.c
+msgid "CPU / RAM"
+msgstr "CPU / RAM"
+
+#: src/app/ui/launcher/game_settings.dialog.c
+msgid "Frames beyond what the TV shows, about 120 a second, are dropped."
+msgstr "Os quadros além do que a TV mostra, cerca de 120 por segundo, são descartados."

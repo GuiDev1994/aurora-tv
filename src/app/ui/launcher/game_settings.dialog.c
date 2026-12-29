@@ -7,9 +7,11 @@
 #include "ui/common/button_hint.h"
 #include "util/i18n.h"
 #include "lvgl/theme/lv_theme_moonlight.h"
+#include "lvgl/util/lv_app_utils.h"
 #include "lvgl/font/material_icons_regular_symbols.h"
 
 #include <stdlib.h>
+#include <string.h>
 
 typedef enum game_row_t {
     ROW_RESOLUTION,
@@ -18,6 +20,13 @@ typedef enum game_row_t {
     ROW_CODEC,
     ROW_COUNT,
 } game_row_t;
+
+#define COUNT_OF(a) ((int) (sizeof(a) / sizeof((a)[0])))
+
+/* The first one is "Default" in both. */
+static const int resolutions[][2] = {{0, 0}, {1280, 720}, {1920, 1080}, {2560, 1440}, {3584, 2016}, {3840, 2160}};
+/** FPS * 100. */
+static const int frame_rates[] = {0, 3000, 6000, 9000, 12000, 14400, 16500};
 
 typedef struct game_dialog_t {
     app_t *app;
@@ -29,14 +38,17 @@ typedef struct game_dialog_t {
     lv_obj_t *values[ROW_COUNT];
     /** Translated once: locstr() allocates on webOS. */
     const char *str_default;
+    /** FPS * 100: frame_rates, plus the general frame rate when it is another one. */
+    int fps_choices[COUNT_OF(frame_rates) + 1];
+    int fps_choices_count;
 } game_dialog_t;
 
-/* The first one is "Default" in both. */
-static const int resolutions[][2] = {{0, 0}, {1280, 720}, {1920, 1080}, {2560, 1440}, {3584, 2016}, {3840, 2160}};
-static const int frame_rates[] = {0, 30, 60, 90, 120};
-
 #define BITRATE_STEP_KBPS 5000
-#define COUNT_OF(a) ((int) (sizeof(a) / sizeof((a)[0])))
+
+static int general_fps_x100(void) {
+    const app_settings_t *general = app_configuration;
+    return general->client_refresh_rate_x100 > 0 ? general->client_refresh_rate_x100 : general->stream.fps * 100;
+}
 
 static void value_refresh(game_dialog_t *dialog, game_row_t row) {
     const game_settings_t *game = &dialog->settings;
@@ -50,8 +62,9 @@ static void value_refresh(game_dialog_t *dialog, game_row_t row) {
                      custom ? game->height : general->stream.height);
             break;
         case ROW_FPS:
-            custom = game->fps > 0;
-            snprintf(text, sizeof(text), "%d FPS", custom ? game->fps : general->stream.fps);
+            custom = game->fps_x100 > 0;
+            game_settings_format_fps(custom ? game->fps_x100 : general_fps_x100(), text, sizeof(text));
+            strncat(text, " FPS", sizeof(text) - strlen(text) - 1);
             break;
         case ROW_BITRATE:
             custom = game->bitrate > 0;
@@ -84,9 +97,25 @@ static bool resolution_supported(const game_dialog_t *dialog, int index) {
            (cap->maxHeight == 0 || resolutions[index][1] <= (int) cap->maxHeight);
 }
 
-static bool frame_rate_supported(const game_dialog_t *dialog, int index) {
+/** In order, so that a typed rate finds its neighbours. */
+static void fps_choices_init(game_dialog_t *dialog) {
     const unsigned max = dialog->app->ss4s.video_cap.maxFps;
-    return max == 0 || frame_rates[index] <= (int) max;
+    const int general = general_fps_x100();
+    bool listed = false;
+    for (int i = 0; i < COUNT_OF(frame_rates); i++) {
+        if (!listed && general <= frame_rates[i]) {
+            if (general < frame_rates[i]) {
+                dialog->fps_choices[dialog->fps_choices_count++] = general;
+            }
+            listed = true;
+        }
+        if (max == 0 || frame_rates[i] <= (int) max * 100) {
+            dialog->fps_choices[dialog->fps_choices_count++] = frame_rates[i];
+        }
+    }
+    if (!listed) {
+        dialog->fps_choices[dialog->fps_choices_count++] = general;
+    }
 }
 
 static bool codec_supported(const game_dialog_t *dialog, int codec) {
@@ -112,16 +141,17 @@ static void value_step(game_dialog_t *dialog, game_row_t row, int dir) {
             break;
         }
         case ROW_FPS: {
+            /* A typed rate steps to its neighbours in the list. */
+            const int *choices = dialog->fps_choices;
+            const int count = dialog->fps_choices_count;
             int index = 0;
-            for (int i = 1; i < COUNT_OF(frame_rates); i++) {
-                if (frame_rates[i] == game->fps) {
-                    index = i;
-                }
+            while (index < count && choices[index] < game->fps_x100) {
+                index++;
             }
-            do {
-                index = step_index(index, COUNT_OF(frame_rates), dir);
-            } while (!frame_rate_supported(dialog, index));
-            game->fps = frame_rates[index];
+            if (dir > 0 && (index == count || choices[index] != game->fps_x100)) {
+                index--;
+            }
+            game->fps_x100 = choices[(index + dir + count) % count];
             break;
         }
         case ROW_BITRATE: {
@@ -146,7 +176,7 @@ static void value_reset(game_dialog_t *dialog, game_row_t row) {
             game->width = game->height = 0;
             break;
         case ROW_FPS:
-            game->fps = 0;
+            game->fps_x100 = 0;
             break;
         case ROW_BITRATE:
             game->bitrate = 0;
@@ -194,6 +224,51 @@ static void row_event_cb(lv_event_t *e) {
     value_step(dialog, row, dir);
 }
 
+static void fps_input_done_cb(lv_event_t *e) {
+    lv_obj_t *mbox = lv_event_get_current_target(e);
+    game_dialog_t *dialog = lv_obj_get_user_data(mbox);
+    if (lv_msgbox_get_active_btn(mbox) == 1) {
+        const int fps_x100 = game_settings_parse_fps(lv_textarea_get_text(lv_event_get_user_data(e)));
+        if (fps_x100 > 0) {
+            dialog->settings.fps_x100 = fps_x100;
+            value_refresh(dialog, ROW_FPS);
+        }
+    }
+    lv_msgbox_close_async(mbox);
+}
+
+static void fps_input_key_cb(lv_event_t *e) {
+    /* The text area keeps every arrow key, so without this the D-pad can never reach OK. */
+    if (lv_event_get_key(e) == LV_KEY_DOWN) {
+        lv_group_focus_obj(lv_msgbox_get_btns(lv_event_get_user_data(e)));
+    }
+}
+
+static void fps_input_cb(lv_event_t *e) {
+    game_dialog_t *dialog = lv_event_get_user_data(e);
+    static const char *btn_texts[] = {translatable("Cancel"), translatable("OK"), ""};
+    lv_obj_t *mbox = lv_msgbox_create_i18n(NULL, locstr("Custom FPS"), NULL, btn_texts, false);
+    lv_obj_set_user_data(mbox, dialog);
+    lv_obj_t *content = lv_msgbox_get_content(mbox);
+    lv_obj_set_flex_flow(content, LV_FLEX_FLOW_COLUMN);
+    lv_obj_t *hint = lv_label_create(content);
+    lv_obj_set_width(hint, LV_PCT(100));
+    lv_label_set_long_mode(hint, LV_LABEL_LONG_WRAP);
+    lv_label_set_text(hint, locstr("Frames beyond what the TV shows, about 120 a second, are dropped."));
+    lv_obj_t *input = lv_textarea_create(content);
+    lv_textarea_set_one_line(input, true);
+    lv_textarea_set_accepted_chars(input, "0123456789.");
+    lv_textarea_set_max_length(input, 6);
+    char value[16];
+    game_settings_format_fps(dialog->settings.fps_x100 > 0 ? dialog->settings.fps_x100 : general_fps_x100(), value,
+                             sizeof(value));
+    lv_textarea_set_text(input, value);
+    lv_obj_set_width(input, LV_PCT(100));
+    lv_obj_add_event_cb(input, fps_input_key_cb, LV_EVENT_KEY, mbox);
+    lv_obj_add_event_cb(mbox, fps_input_done_cb, LV_EVENT_VALUE_CHANGED, input);
+    lv_obj_center(mbox);
+}
+
 static void reset_all_cb(lv_event_t *e) {
     game_dialog_t *dialog = lv_event_get_user_data(e);
     for (int row = 0; row < ROW_COUNT; row++) {
@@ -224,6 +299,7 @@ void game_settings_dialog_open(app_t *app, const uuidstr_t *host, int app_id, co
     dialog->app_id = app_id;
     dialog->settings = game_settings_get((const char *) host, app_id);
     dialog->str_default = locstr("Default");
+    fps_choices_init(dialog);
 
     lv_obj_t *content = apps_menu_card(locstr("Stream settings for this game"), name, NULL);
     lv_obj_t *mbox = lv_obj_get_parent(content);
@@ -241,6 +317,10 @@ void game_settings_dialog_open(app_t *app, const uuidstr_t *host, int app_id, co
         lv_obj_add_event_cb(row, row_event_cb, LV_EVENT_SHORT_CLICKED, dialog);
         lv_obj_add_event_cb(row, row_event_cb, LV_EVENT_LONG_PRESSED_REPEAT, dialog);
         value_refresh(dialog, i);
+        if (i == ROW_FPS) {
+            lv_obj_t *type_fps = apps_menu_row(content, NULL, locstr("Custom FPS"), lv_color_white(), false, NULL);
+            lv_obj_add_event_cb(type_fps, fps_input_cb, LV_EVENT_SHORT_CLICKED, dialog);
+        }
     }
     lv_obj_t *reset = apps_menu_row(content, MAT_SYMBOL_SETTINGS, locstr("Use the general settings"),
                                     lv_color_hex(0x9CA3AF), false, NULL);

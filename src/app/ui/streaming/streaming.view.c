@@ -502,15 +502,16 @@ lv_coord_t streaming_dock_width(void) {
     return width < LV_DPX(260) ? LV_DPX(260) : width;
 }
 
-/* Places the stats where Settings -> "Statistics position" says. Unpinned, the panel shows
- * with the menu dock on the right edge, so the right and centre spots leave the dock clear. */
+/* Places the stats where Settings -> "Statistics position" says. While the menu dock is on the
+ * right edge, the right and centre spots leave it clear, pinned or not. */
 void streaming_stats_fit(streaming_controller_t *controller) {
     lv_obj_t *stats = controller->stats;
     if (stats == NULL) {
         return;
     }
     bool pinned = lv_obj_get_parent(stats) == lv_layer_top();
-    lv_coord_t dock = pinned ? 0 : streaming_dock_width();
+    bool beside_dock = !pinned || streaming_overlay_shown();
+    lv_coord_t dock = beside_dock ? streaming_dock_width() : 0;
     int pos = app_configuration->stats_position;
     if (pos < 0 || pos >= STATS_POS_COUNT) {
         pos = STATS_POS_TOP_LEFT;
@@ -519,7 +520,7 @@ void streaming_stats_fit(streaming_controller_t *controller) {
     int column = pos % 3; /* 0 left, 1 centre, 2 right */
 
     if (app_configuration->stats_style == STATS_STYLE_COMPACT) {
-        if (pinned) {
+        if (!beside_dock) {
             lv_obj_set_width(stats, LV_PCT(100));
         } else {
             lv_obj_set_width(stats, lv_disp_get_hor_res(lv_disp_get_default()) - dock);

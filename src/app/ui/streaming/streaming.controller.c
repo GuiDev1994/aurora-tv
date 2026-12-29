@@ -891,6 +891,8 @@ static void hide_overlay_impl(streaming_controller_t *controller) {
         return;
     }
     overlay_showing = false;
+    /* Pinned stats go back to the edge the dock was on. */
+    streaming_stats_fit(controller);
     app_set_mouse_grab(&controller->global->input, true);
     session_set_mouse_grab(controller->global->session, true);
 }
