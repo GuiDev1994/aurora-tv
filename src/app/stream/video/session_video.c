@@ -258,12 +258,10 @@ static int vdec_finish_feed(SS4S_VideoFeedResult result, PDECODE_UNIT decodeUnit
         } else {
             frames_since_idr++;
         }
-        /* Optional periodic HEVC IDR (Settings → Video). Off by default (0).
+        /* Optional periodic IDR, for any codec (Settings → Experimental). Off by default (0).
          * When enabled (e.g. 10000 ms) it can cause a hitch every interval. */
         const int idr_ms = app_configuration ? app_configuration->idr_refresh_interval_ms : 0;
-        const bool hevc_stream = vdec_stream_format == VIDEO_FORMAT_H265 ||
-                                 vdec_stream_format == VIDEO_FORMAT_H265_MAIN10;
-        if (hevc_stream && idr_ms >= 500 && vdec_stream_target_fps > 0) {
+        if (idr_ms >= 500 && vdec_stream_target_fps > 0) {
             const int frames_threshold = (vdec_stream_target_fps * idr_ms + 500) / 1000;
             if (frames_threshold > 0 && frames_since_idr >= frames_threshold) {
                 commons_log_info("Session", "IDR reason: periodic refresh (%d ms)", idr_ms);
@@ -285,6 +283,8 @@ static int vdec_finish_feed(SS4S_VideoFeedResult result, PDECODE_UNIT decodeUnit
         return DR_OK;
     } else if (result == SS4S_VIDEO_FEED_REQUEST_KEYFRAME) {
         commons_log_info("Session", "IDR reason: decoder REQUEST_KEYFRAME");
+        /* The next frame fed is that IDR: no second one after it. */
+        need_idr_on_resume = false;
         return DR_NEED_IDR;
     } else if (result == SS4S_VIDEO_FEED_SKIPPED) {
         return DR_FRAME_SKIPPED;

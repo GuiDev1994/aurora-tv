@@ -126,7 +126,7 @@ static lv_obj_t *create_obj(lv_fragment_t *self, lv_obj_t *container) {
     lv_obj_add_event_cb(sliced, reconnect_cb, LV_EVENT_VALUE_CHANGED, pane);
 
     lv_obj_t *idr_checkbox = lv_checkbox_create(view);
-    lv_checkbox_set_text(idr_checkbox, locstr("Periodic decoder refresh (HEVC)"));
+    lv_checkbox_set_text(idr_checkbox, locstr("Periodic decoder refresh"));
     lv_obj_set_size(idr_checkbox, LV_PCT(100), PREF_ROW_HEIGHT);
     lv_obj_set_style_pad_hor(idr_checkbox, LV_DPX(16), 0);
     lv_obj_set_style_pad_top(idr_checkbox, LV_DPX(12), 0);
@@ -258,26 +258,18 @@ static void on_show_logs_changed(lv_event_t *e) {
 }
 
 static void idr_refresh_state_update(experimental_pane_t *pane) {
-    const bool hevc_on = app_configuration->hevc;
     const bool refresh_on = app_configuration->idr_refresh_interval_ms >= 500;
     if (refresh_on) {
         lv_obj_add_state(pane->idr_checkbox, LV_STATE_CHECKED);
     } else {
         lv_obj_clear_state(pane->idr_checkbox, LV_STATE_CHECKED);
     }
-    if (!hevc_on) {
-        lv_obj_add_state(pane->idr_checkbox, LV_STATE_DISABLED);
+    if (refresh_on) {
+        lv_obj_clear_state(pane->idr_row, LV_STATE_DISABLED);
+        lv_obj_clear_state(pane->idr_slider, LV_STATE_DISABLED);
+    } else {
         lv_obj_add_state(pane->idr_row, LV_STATE_DISABLED);
         lv_obj_add_state(pane->idr_slider, LV_STATE_DISABLED);
-    } else {
-        lv_obj_clear_state(pane->idr_checkbox, LV_STATE_DISABLED);
-        if (refresh_on) {
-            lv_obj_clear_state(pane->idr_row, LV_STATE_DISABLED);
-            lv_obj_clear_state(pane->idr_slider, LV_STATE_DISABLED);
-        } else {
-            lv_obj_add_state(pane->idr_row, LV_STATE_DISABLED);
-            lv_obj_add_state(pane->idr_slider, LV_STATE_DISABLED);
-        }
     }
     if (refresh_on) {
         lv_label_set_text_fmt(pane->idr_value_label, "%s - %.1f s",

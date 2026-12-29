@@ -716,7 +716,7 @@ msgid "HEVC sliced frames"
 msgstr ""
 
 #: src/app/ui/settings/panes/experimental.pane.c:129
-msgid "Periodic decoder refresh (HEVC)"
+msgid "Periodic decoder refresh"
 msgstr ""
 
 #: src/app/ui/settings/panes/experimental.pane.c:143
@@ -1342,4 +1342,321 @@ msgstr ""
 
 #: src/app/ui/launcher/game_settings.dialog.c
 msgid "Used the next time you start or resume this game. Left and right change a value."
+msgstr ""
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "Testing: every button goes to the test. Hold B for a second to stop."
+msgstr ""
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "Hold to stop the test"
+msgstr ""
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "No gamepad connected. Connect one, or press a button on it."
+msgstr ""
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "yes"
+msgstr ""
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "no"
+msgstr ""
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "Battery"
+msgstr ""
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "Trigger rumble"
+msgstr ""
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "Light bar"
+msgstr ""
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "Gyroscope"
+msgstr ""
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "Accelerometer"
+msgstr ""
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "Touchpad"
+msgstr ""
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "Trigger rumble sent."
+msgstr ""
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "This gamepad has no trigger rumble."
+msgstr ""
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "trigger rumble"
+msgstr ""
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "Hold to exit"
+msgstr ""
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "ABXY swapped"
+msgstr ""
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "ABXY as printed"
+msgstr ""
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "wired"
+msgstr ""
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "empty"
+msgstr ""
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "low"
+msgstr ""
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "medium"
+msgstr ""
+
+#: src/app/ui/common/gamepad_tester.c
+msgid "full"
+msgstr ""
+
+#: src/app/ui/launcher/apps.controller.c
+msgid "Play"
+msgstr ""
+
+#: src/app/ui/launcher/apps.controller.c
+msgid "Options"
+msgstr ""
+
+#: src/app/ui/launcher/apps.controller.c
+msgid "Menu"
+msgstr ""
+
+#: src/app/ui/launcher/apps.controller.c
+msgid "Game options"
+msgstr ""
+
+#: src/app/ui/launcher/apps.controller.c
+msgid "Select"
+msgstr ""
+
+#: src/app/ui/launcher/server.popup.c
+msgid "Playing"
+msgstr ""
+
+#: src/app/ui/launcher/server.popup.c
+msgid "Online"
+msgstr ""
+
+#: src/app/ui/settings/settings.controller.c
+msgid "Audio and video backend changes take effect after restarting the app. Restart now?"
+msgstr ""
+
+#: src/app/ui/settings/settings.controller.c
+msgid "Return to game"
+msgstr ""
+
+#: src/app/ui/settings/panes/experimental.pane.c
+msgid "Frame timing log"
+msgstr ""
+
+#: src/app/ui/settings/panes/experimental.pane.c
+msgid "Writes one line a second to the on-screen log saying where frame spacing goes uneven: on the PC, on the network, or in the TV's decoder."
+msgstr ""
+
+#: src/app/ui/settings/panes/host.pane.c
+msgid "Micro"
+msgstr ""
+
+#: src/app/ui/settings/panes/host.pane.c
+msgid "Top left"
+msgstr ""
+
+#: src/app/ui/settings/panes/host.pane.c
+msgid "Top"
+msgstr ""
+
+#: src/app/ui/settings/panes/host.pane.c
+msgid "Top right"
+msgstr ""
+
+#: src/app/ui/settings/panes/host.pane.c
+msgid "Bottom left"
+msgstr ""
+
+#: src/app/ui/settings/panes/host.pane.c
+msgid "Bottom"
+msgstr ""
+
+#: src/app/ui/settings/panes/host.pane.c
+msgid "Bottom right"
+msgstr ""
+
+#: src/app/ui/settings/panes/host.pane.c
+msgid "Statistics position"
+msgstr ""
+
+#: src/app/ui/settings/panes/input.pane.c
+msgid "Controller layout, the controller type the PC sees, ABXY, deadzone, and a live test of every button, stick, trigger, sensor and rumble."
+msgstr ""
+
+#: src/app/ui/settings/panes/input.pane.c
+msgid "Send Home button to the computer"
+msgstr ""
+
+#: src/app/ui/settings/panes/input.pane.c
+msgid "On: the remote's Home button works as the Windows Home key during a stream. Off: it opens the TV home screen."
+msgstr ""
+
+#: src/app/ui/settings/panes/input.pane.c
+msgid "Block LG Gaming Portal while streaming"
+msgstr ""
+
+#: src/app/ui/settings/panes/input.pane.c
+msgid "Stops the gamepad View button from opening the Gaming Portal (webOS 26). The remote's Settings and \"...\" buttons also stop working during the stream."
+msgstr ""
+
+#: src/app/ui/streaming/picture_film.c
+msgid "Picture calibration"
+msgstr ""
+
+#: src/app/ui/streaming/picture_film.c
+msgid "Brightness: all but the first box just visible"
+msgstr ""
+
+#: src/app/ui/streaming/picture_film.c
+msgid "Contrast: all but the last box just visible"
+msgstr ""
+
+#: src/app/ui/streaming/picture_film.c
+msgid "Gray ramp and colors"
+msgstr ""
+
+#: src/app/ui/streaming/picture_film.c
+msgid "Applied by a film over the video. The pattern shows its effect."
+msgstr ""
+
+#: src/app/ui/streaming/picture_film.c
+msgid "The film can only lower contrast and saturation: raising them needs the TV method."
+msgstr ""
+
+#: src/app/ui/streaming/picture_film.c
+msgid "Applied to the TV's picture settings (root). Judge it on the game."
+msgstr ""
+
+#: src/app/ui/streaming/picture_film.c
+msgid "Applied to the TV's picture settings. Judge it on the game."
+msgstr ""
+
+#: src/app/ui/streaming/picture_film.c
+msgid "Allow Aurora on the TV's prompt to change its picture settings."
+msgstr ""
+
+#: src/app/ui/streaming/picture_film.c
+msgid "Connecting to the TV's picture settings..."
+msgstr ""
+
+#: src/app/ui/streaming/picture_film.c
+msgid "The TV refused its picture settings. Use the film method."
+msgstr ""
+
+#: src/app/ui/streaming/picture_film.c
+msgid "Change a value to apply it to the TV's picture settings."
+msgstr ""
+
+#: src/app/ui/streaming/shortcut_editor.c
+msgid "Pick up to 4 keys"
+msgstr ""
+
+#: src/app/ui/streaming/shortcut_editor.c
+msgid "New shortcut"
+msgstr ""
+
+#: src/app/ui/streaming/streaming.controller.c
+msgid "Picture calibration method"
+msgstr ""
+
+#: src/app/ui/streaming/streaming.controller.c
+msgid "TV picture settings"
+msgstr ""
+
+#: src/app/ui/streaming/streaming.controller.c
+msgid "Film over the video"
+msgstr ""
+
+#: src/app/ui/streaming/streaming.controller.c
+#, c-format
+msgid "Delete the shortcut \"%s\"?"
+msgstr ""
+
+#: src/app/ui/streaming/streaming.controller.c
+msgid "Add shortcut"
+msgstr ""
+
+#: src/app/ui/streaming/streaming.view.c
+msgid "Now playing"
+msgstr ""
+
+#: src/app/ui/streaming/streaming.view.c
+msgid "Keyboard"
+msgstr ""
+
+#: src/app/ui/streaming/streaming.view.c
+msgid "Shortcuts"
+msgstr ""
+
+#: src/app/ui/streaming/streaming.view.c
+msgid "Stats"
+msgstr ""
+
+#: src/app/ui/streaming/streaming.view.c
+msgid "Send"
+msgstr ""
+
+#: src/app/util/shortcuts.c
+msgid "Task Manager"
+msgstr ""
+
+#: src/app/util/shortcuts.c
+msgid "Switch window"
+msgstr ""
+
+#: src/app/util/shortcuts.c
+msgid "Close window"
+msgstr ""
+
+#: src/app/util/shortcuts.c
+msgid "Start menu"
+msgstr ""
+
+#: src/app/util/shortcuts.c
+msgid "Show desktop"
+msgstr ""
+
+#: src/app/util/shortcuts.c
+msgid "Game Bar"
+msgstr ""
+
+#: src/app/util/shortcuts.c
+msgid "Record that"
+msgstr ""
+
+#: src/app/util/shortcuts.c
+msgid "Screenshot"
+msgstr ""
+
+#: src/app/ui/launcher/game_settings.dialog.c
+msgid "Frames beyond what the TV shows, about 120 a second, are dropped."
 msgstr ""
